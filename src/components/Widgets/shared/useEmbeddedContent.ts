@@ -39,8 +39,6 @@ export function useEmbeddedContent(
 
   const contentRef = useRef<DisplayContent | null>(null);
   const appliedKeyRef = useRef<string | null>(null);
-  // Lays out the fetched content with the latest `build`/`layoutKey`. Kept in a ref so the effects
-  // below can call it without re-running on every render.
   const apply = () => {
     const content = contentRef.current;
     if (!content || appliedKeyRef.current === layoutKey) return;
@@ -62,7 +60,6 @@ export function useEmbeddedContent(
       return;
     }
 
-    // The previous children stay shown until the new content arrives, but are no longer re-laid out.
     contentRef.current = null;
     let cancelled = false;
     fetchDisplayContent(repoId, resolvedPath, isDeveloper, fileLoadedTrig)
@@ -80,7 +77,6 @@ export function useEmbeddedContent(
     };
   }, [repoId, resolvedPath, isDeveloper, fileLoadedTrig, widgetId]);
 
-  // Re-layout (no network) whenever the box or macros change.
   useEffect(() => {
     applyRef.current();
   }, [layoutKey]);

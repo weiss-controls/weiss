@@ -31,7 +31,6 @@ const InstanceListProperty: React.FC<InstanceListPropertyProps> = ({
   value,
   onChange,
 }) => {
-  // Every edit is committed at once (macro rows commit on blur), so no local copy is needed.
   const instances = normalizeInstances(value);
   const commit = (next: InstanceEntry[]) => onChange(propName, next);
 

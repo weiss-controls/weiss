@@ -53,8 +53,6 @@ const DisplayRepeaterComp: React.FC<WidgetUpdate> = ({ data }) => {
   );
   const layoutKey = JSON.stringify([cells, instanceMacros.map((m) => macrosToKey(m.all))]);
 
-  // One copy of the content per instance, each with its own widget ids. Kept across re-layouts so
-  // ids stay stable (nested embedding widgets keep their loaded children); rebuilt on re-fetch.
   const copiesRef = useRef<{ content: DisplayContent | null; widgets: Widget[][] }>({
     content: null,
     widgets: [],
