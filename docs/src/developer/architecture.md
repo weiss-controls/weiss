@@ -111,6 +111,30 @@ The state management layer is the brains of the application. All global UI state
 through one of the above.  
 :::
 
+#### Macro resolution
+
+Macros are written `$(NAME)` or `$(NAME=default)` and resolved by `substituteMacroInStr`
+(`src/utils/macros.ts`). `editorStore` derives them in layers:
+
+- **`gridMacros`** - the macro table of the grid.
+- **`screenMacros`** - grid macros overridden by the navigation macros the screen was opened with
+  (runtime only), resolved against each other.
+- **`globalMacros`** - screen macros overridden by the values of `globalMacros` rules (runtime
+  only). `actions.ts` evaluates these rules on every PV update (`collectRuleMacros`); rules of
+  embedded widgets take part as widgets of the screen that embeds them.
+
+On every change, `commit()` resolves the PV names of each widget against `globalMacros` into its
+runtime fields (`runtimePVName`, `runtimePVNames`, `runtimeAuxPVs`, `runtimeRulePVs`, where
+`$(pvname)` in rules is the widget's PV). The subscribed PV list and `LiveWidget` read only these
+fields. At render time, `LiveWidget` adds the PV macros of the widget (`$(pvname)`, `$(pvdesc)`,
+`$(pvunits)`, `$(pvvalue)`) and substitutes text properties and rule values.
+
+Embedding widgets build the macro scope of their content with `resolveEmbedScope`: their own table
+(the `macros` property, the active tab or the repeater instance) resolved against the global macros
+and the tables of the embeds around them (`Widget.embedMacros`). The content is substituted with the
+whole scope, and its widgets get the embed tables as `embedMacros`. A navigation button forwards the
+navigation macros of the screen, its `embedMacros` and its own macros to the display it opens.
+
 #### Rendering layer
 
 - **`GridZoneComp`** - the main editor canvas. It handles drag-and-drop of new widgets, panning,

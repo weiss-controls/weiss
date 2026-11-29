@@ -10,7 +10,7 @@ import {
   assignNewIds,
   computeInstanceCells,
   macrosToKey,
-  resolveDisplayMacros,
+  resolveEmbedScope,
   type DisplayContent,
 } from "@components/Widgets/shared/embeddedContent";
 import { useEmbeddedContent } from "@components/Widgets/shared/useEmbeddedContent";
@@ -44,14 +44,15 @@ const DisplayRepeaterComp: React.FC<WidgetUpdate> = ({ data }) => {
       computeInstanceCells({ x, y, width, height }, instances.length, horizontal, gap, wrapCount),
     [x, y, width, height, instances.length, horizontal, gap, wrapCount],
   );
-  const instanceMacros = useMemo(
+  const outerEmbedMacros = data.embedMacros;
+  const instanceScopes = useMemo(
     () =>
       instances.map((inst) =>
-        resolveDisplayMacros({ ...sharedMacros, ...inst.macros }, globalMacros),
+        resolveEmbedScope({ ...sharedMacros, ...inst.macros }, globalMacros, outerEmbedMacros),
       ),
-    [instances, sharedMacros, globalMacros],
+    [instances, sharedMacros, globalMacros, outerEmbedMacros],
   );
-  const layoutKey = JSON.stringify([cells, instanceMacros.map((m) => macrosToKey(m.all))]);
+  const layoutKey = JSON.stringify([cells, instanceScopes.map((s) => macrosToKey(s.scopeMacros))]);
 
   const copiesRef = useRef<{ content: DisplayContent | null; widgets: Widget[][] }>({
     content: null,
@@ -66,7 +67,7 @@ const DisplayRepeaterComp: React.FC<WidgetUpdate> = ({ data }) => {
   };
 
   const resolvedPath = useEmbeddedContent(data.id, p.displayPath?.value, layoutKey, (content) =>
-    cells.flatMap((cell, i) => applyDisplayLayout(copyFor(content, i), cell, instanceMacros[i])),
+    cells.flatMap((cell, i) => applyDisplayLayout(copyFor(content, i), cell, instanceScopes[i])),
   );
 
   const hasChildren = (data.children?.length ?? 0) > 0;

@@ -3,24 +3,12 @@
 
 import type { RuleOverrides, Widget } from "@src/types/widgets";
 import type { PVData } from "@src/types/epicsWS";
-import { buildRuntimeMacros, substituteTextProps } from "@src/utils/macros";
+import { buildWidgetMacros, substituteTextProps } from "@src/utils/macros";
 import { applyRules, evaluateRules } from "@src/utils/ruleEngine";
 
 // Selection helpers
 export const hasSelectedDescendant = (w: Widget, selectedIDs: string[]): boolean =>
   !!w.children?.some((c) => selectedIDs.includes(c.id) || hasSelectedDescendant(c, selectedIDs));
-
-/** Merge widget runtime macros ($(pvname), $(pvvalue), etc.) on top of global macros. */
-function buildRuleEvalMacros(
-  globalMacros: Record<string, string>,
-  pvName: string | undefined,
-  pvData: PVData | undefined,
-): Record<string, string> {
-  const runtimeMacros = buildRuntimeMacros(pvName, pvData);
-  return Object.keys(runtimeMacros).length > 0
-    ? { ...globalMacros, ...runtimeMacros }
-    : globalMacros;
-}
 
 /** Evaluate widget rules and drop globalMacros actions (handled at grid level). */
 function evalWidgetRules(
@@ -74,7 +62,7 @@ function applyRuleOverrides(w: Widget, ruleOverrides: RuleOverrides): Widget {
  * Injects live PV data into a single widget: resolves pvvalue/pvname macros,
  * evaluates per-widget rules, and applies their property overrides.
  * Skips `globalMacros` rule actions — those are handled at grid level by
- * `collectGlobalMacroOverrides`.
+ * `collectRuleMacros`.
  *
  * Called inside `LiveWidget` with PV data from a per-widget Zustand
  * selector, so it only runs when the widget's own PVs change.
@@ -88,19 +76,19 @@ export function applyWidgetPVData(
   const pvNames = w.runtimePVNames;
 
   const initialPvData = initialPvName ? runtimeData[initialPvName] : undefined;
-  let ruleEvalMacros = buildRuleEvalMacros(globalMacros, initialPvName, initialPvData);
-  const ruleOverrides = evalWidgetRules(w, runtimeData, ruleEvalMacros);
+  let widgetMacros = buildWidgetMacros(globalMacros, initialPvName, initialPvData);
+  const ruleOverrides = evalWidgetRules(w, runtimeData, widgetMacros);
 
   const effectivePvName = pickPvName(initialPvName, ruleOverrides);
   const { pvData, multiPvData } = bindPvData(runtimeData, effectivePvName, pvNames);
   const withPv = { ...w, pvData, multiPvData };
 
-  // If a rule changed pvName, rebuild runtime macros from the effective PV.
+  // If a rule changed pvName, rebuild the PV macros from the effective PV.
   if (effectivePvName !== initialPvName) {
-    ruleEvalMacros = buildRuleEvalMacros(globalMacros, effectivePvName, pvData);
+    widgetMacros = buildWidgetMacros(globalMacros, effectivePvName, pvData);
   }
 
-  const withText = applyTextMacros(withPv, ruleEvalMacros);
+  const withText = applyTextMacros(withPv, widgetMacros);
   const finalWidget = applyRuleOverrides(withText, ruleOverrides);
   return finalWidget;
 }

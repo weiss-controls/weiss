@@ -10,7 +10,7 @@ import { useEditorStore } from "@src/stores/editorStore";
 import {
   applyDisplayLayout,
   macrosToKey,
-  resolveDisplayMacros,
+  resolveEmbedScope,
   type TargetBox,
 } from "@components/Widgets/shared/embeddedContent";
 import { useEmbeddedContent } from "@components/Widgets/shared/useEmbeddedContent";
@@ -86,15 +86,16 @@ const NavigationTabsComp: React.FC<WidgetUpdate> = ({ data }) => {
     ? { x: x + tabBarSize, y, width: Math.max(width - tabBarSize, 0), height }
     : { x, y: y + tabBarSize, width, height: Math.max(height - tabBarSize, 0) };
 
-  const macros = useMemo(
-    () => resolveDisplayMacros(activeEntry?.macros, globalMacros),
-    [activeEntry?.macros, globalMacros],
+  const outerEmbedMacros = data.embedMacros;
+  const scope = useMemo(
+    () => resolveEmbedScope(activeEntry?.macros, globalMacros, outerEmbedMacros),
+    [activeEntry?.macros, globalMacros, outerEmbedMacros],
   );
-  const layoutKey = `${contentBox.x}|${contentBox.y}|${contentBox.width}|${contentBox.height}|${macrosToKey(macros.all)}`;
+  const layoutKey = `${contentBox.x}|${contentBox.y}|${contentBox.width}|${contentBox.height}|${macrosToKey(scope.scopeMacros)}`;
 
   // Only the active tab's content is loaded, as `data.children`.
   useEmbeddedContent(data.id, activeEntry?.displayPath, layoutKey, (content) =>
-    applyDisplayLayout(content, contentBox, macros),
+    applyDisplayLayout(content, contentBox, scope),
   );
 
   return (
