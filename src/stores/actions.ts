@@ -4,6 +4,7 @@
 /** Actions and reactions that span several stores and the WebSocket session. */
 
 import { EDIT_MODE, RUNTIME_MODE, type Mode } from "@src/constants/constants";
+import type { NavigationTarget } from "@src/types/widgets";
 import { Roles } from "@src/services/AuthService/AuthService";
 import {
   updateStagingRepoFile,
@@ -236,16 +237,38 @@ useEditorStore.subscribe((state, prev) => {
 
 /**
  * Opens a display from the current one (navigation button): the button macros go on top of the
- * macros the current screen was opened with.
+ * macros the current screen was opened with. A new tab opens the display's editor URL in runtime
+ * mode.
  */
-export function navigateToDisplay(displayPath: string, buttonMacros: Record<string, string>) {
-  const { selectedFile, setSelectedFile } = useRepoStore.getState();
+export function navigateToDisplay(
+  displayPath: string,
+  buttonMacros: Record<string, string>,
+  target: NavigationTarget = "New tab",
+) {
+  const { selectedFile, setSelectedFile, reposTreeInfo } = useRepoStore.getState();
   if (!selectedFile) return;
   const macros = composeForwardNavigationMacros(selectedFile.macros ?? {}, buttonMacros);
-  setSelectedFile({
+  const file: SelectedPathInfo = {
     repo_id: selectedFile.repo_id,
     path: resolveRepoPath(displayPath, selectedFile.path),
     macros: Object.keys(macros).length > 0 ? macros : undefined,
+  };
+  if (target === "Current tab") {
+    setSelectedFile(file);
+    return;
+  }
+  const repo = reposTreeInfo?.find((r) => r.id === file.repo_id)?.alias;
+  if (!repo) return;
+  // Opened during the click (popup blockers), navigated once the context is encoded
+  const tab = window.open("", "_blank");
+  if (!tab) {
+    notifyUser("The browser blocked opening a new tab", "warning");
+    return;
+  }
+  tab.opener = null;
+  void screenContext(file, repo).then((ctx) => {
+    const search = buildFileSearch({ repo, path: file.path, mode: RUNTIME_MODE, ctx });
+    tab.location.href = `${window.location.origin}/${search}`;
   });
 }
 
