@@ -431,7 +431,7 @@ function convertWidget(
         properties.macros = actionButton.macros;
       }
       if (actionButton.target !== undefined) {
-        properties.target = actionButton.target;
+        properties.target = actionButton.target === "replace" ? "Current tab" : "New tab";
       }
     }
   }

@@ -15,7 +15,7 @@ const NavigationButtonComp: React.FC<WidgetUpdate> = ({ data }) => {
   const handleClick = () => {
     const navPath = p.displayPath?.value;
     if (inEditMode || !navPath) return;
-    navigateToDisplay(navPath, p.macros?.value ?? {});
+    navigateToDisplay(navPath, p.macros?.value ?? {}, p.target?.value);
   };
 
   return (

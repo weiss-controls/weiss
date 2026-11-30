@@ -78,6 +78,10 @@ export const valueDisplayFormats = [
 /** Display formats allowed to be applied to values */
 export type ValueDisplayFormat = (typeof valueDisplayFormats)[number];
 
+/** Where a navigation button opens its display */
+export const navigationTargets = ["Current tab", "New tab"] as const;
+export type NavigationTarget = (typeof navigationTargets)[number];
+
 /** Format of numerical limits for a property */
 export interface PropertyLimits {
   min?: number;
