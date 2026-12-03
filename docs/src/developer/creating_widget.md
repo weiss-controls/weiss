@@ -160,7 +160,7 @@ For details and available fields, see `src/types/epicsWS.ts`.
 
 Read the mode and other app state from the Zustand stores in `src/stores/`, selecting only the field
 you need. Writable widgets import `writePVValue` from the WebSocket session and write to the
-macro-resolved PV name:
+macro-resolved PV name (writes to local constants, `=<value>`, are ignored):
 
 ```tsx
 import { useUIStore } from "@src/stores/uiStore";

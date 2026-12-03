@@ -105,7 +105,9 @@ const PropertyGroups: React.FC<PropertyGroupsProps> = ({
                       );
 
                     case "strList":
-                      return <StrListProperty key={key} {...commonProps} />;
+                      return (
+                        <StrListProperty key={key} {...commonProps} description={description} />
+                      );
 
                     case "strRecord":
                       return <StrRecordProperty key={key} {...commonProps} />;

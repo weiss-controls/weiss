@@ -25,6 +25,9 @@ function defineProp<T extends PropertyValue>(prop: WidgetProperty<T>): WidgetPro
   return prop;
 }
 
+const PV_NAME_DESCRIPTION =
+  "Prefix with = for a local constant, ca:// for CA, pva:// for PVA, nothing for default protocol.";
+
 /**
  * Master schema of all widget properties.
  * Standardizes widget property definitions across the app.
@@ -70,8 +73,8 @@ export const PROPERTY_SCHEMAS = {
   centerVisible:   defineProp({ selType: "boolean", label: "Center mark visible", value: true as boolean, category: "Grid" }),
   guidesVisible:   defineProp({ selType: "boolean", label: "Drag guides visible", value: true as boolean, category: "Grid" }),
   // EPICS
-  pvName:          defineProp({ selType: "text", label: "PV Name", value: "" as string, category: "EPICS" }),
-  pvNames:         defineProp({ selType: "strList", label: "PV Name", value: [] as string[], category: "EPICS" }),
+  pvName:          defineProp({ selType: "text", label: "PV Name", value: "" as string, category: "EPICS", description: PV_NAME_DESCRIPTION }),
+  pvNames:         defineProp({ selType: "strList", label: "PV Name", value: [] as string[], category: "EPICS", description: PV_NAME_DESCRIPTION }),
   precisionFromPV: defineProp({ selType: "boolean", label: "Precision from PV", value: true as boolean, category: "EPICS" }),
   precision:       defineProp({ selType: "number", label: "Precision", value: -1 as number, limits: { min: -1 }, category: "EPICS" }),
   unitsFromPV:     defineProp({ selType: "boolean", label: "Units from PV", value: true as boolean, category: "EPICS" }),
@@ -136,9 +139,9 @@ export const PROPERTY_SCHEMAS = {
   instanceWrapCount: defineProp({ selType: "number", label: "Wrap count", value: 0 as number, limits: { min: 0 }, category: "Layout", description: "Instances per row (horizontal) or per column (vertical) before wrapping. 0 never wraps." }),
   target:          defineProp({ selType: "select", label: "Open in", value: "New tab" as NavigationTarget, category: "General", options: [...navigationTargets] }),
   // AreaDetector
-  sizeXPV:         defineProp({ selType: "text", label: "Size X PV (waveform only)", value: "" as string, category: "EPICS", isPV: true, description: "Only needed for plain waveform image PVs (CA-style, non-NTNDArray)." }),
-  sizeYPV:         defineProp({ selType: "text", label: "Size Y PV (waveform only)", value: "" as string, category: "EPICS", isPV: true, description: "Only needed for plain waveform image PVs (CA-style, non-NTNDArray)." }),
-  dataTypePV:      defineProp({ selType: "text", label: "Data type PV (waveform only)", value: "" as string, category: "EPICS", isPV: true, description: "Only needed for plain waveform image PVs (CA-style, non-NTNDArray)." }),
+  sizeXPV:         defineProp({ selType: "text", label: "Size X PV (waveform only)", value: "" as string, category: "EPICS", isPV: true, description: `Only needed for plain waveform image PVs (CA-style, non-NTNDArray). ${PV_NAME_DESCRIPTION}` }),
+  sizeYPV:         defineProp({ selType: "text", label: "Size Y PV (waveform only)", value: "" as string, category: "EPICS", isPV: true, description: `Only needed for plain waveform image PVs (CA-style, non-NTNDArray). ${PV_NAME_DESCRIPTION}` }),
+  dataTypePV:      defineProp({ selType: "text", label: "Data type PV (waveform only)", value: "" as string, category: "EPICS", isPV: true, description: `Only needed for plain waveform image PVs (CA-style, non-NTNDArray). ${PV_NAME_DESCRIPTION}` }),
   imageRotation:   defineProp({ selType: "select", label: "Rotation (clockwise)", value: "0" as string, options: ["0", "90", "180", "270"], category: "Layout" }),
   imageFlipX:      defineProp({ selType: "boolean", label: "Flip horizontally", value: false as boolean, category: "Layout" }),
   imageFlipY:      defineProp({ selType: "boolean", label: "Flip vertically", value: false as boolean, category: "Layout" }),
