@@ -52,6 +52,8 @@ There are no automated tests. Run the checks above after changes; CI runs the sa
   file, `"replace"` for renames, moves and clears. Navigation buttons use `navigateToDisplay`.
 - The PV WebSocket session is a module (`src/services/WSClient/session.ts`): import `writePVValue`,
   `takeSnapshot`, etc. directly. Its connection state is in `src/stores/wsStore.ts`.
+- PV names starting with `=` are local constants (`src/utils/localConstant.ts`): the session writes
+  their value to `pvStore` without subscribing on `epicsWS`, and ignores writes to them.
 - PV array values are `NumericArray` typed-array views: use `isNumericArray()`
   (`src/utils/numericArray.ts`), not `Array.isArray()`, and avoid copying them.
 - `editorStore` (`src/stores/editorStore.ts`): `editorWidgets` is a flat list with the grid at index

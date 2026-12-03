@@ -4,6 +4,7 @@
 import React from "react";
 import ListItem from "@mui/material/ListItem";
 import TextField from "@mui/material/TextField";
+import Tooltip from "@mui/material/Tooltip";
 import IconButton from "@mui/material/IconButton";
 import AddIcon from "@mui/icons-material/Add";
 import RemoveIcon from "@mui/icons-material/Remove";
@@ -15,10 +16,17 @@ interface StrListPropertyProps {
   label: string;
   value: PropertyValue;
   category: string;
+  description?: string;
   onChange: (propName: PropertyKey, newValue: PropertyValue) => void;
 }
 
-const StrListProperty: React.FC<StrListPropertyProps> = ({ propName, label, value, onChange }) => {
+const StrListProperty: React.FC<StrListPropertyProps> = ({
+  propName,
+  label,
+  value,
+  description,
+  onChange,
+}) => {
   const normalizeItems = React.useCallback((incoming: PropertyValue): string[] => {
     if (!Array.isArray(incoming)) {
       return [""];
@@ -86,22 +94,24 @@ const StrListProperty: React.FC<StrListPropertyProps> = ({ propName, label, valu
           key={index}
           disablePadding
           sx={{ px: 2, py: 1, gap: 1 }}
-          title={`${label} ${index}`}
+          title={description ? undefined : `${label} ${index}`}
         >
-          <TextField
-            fullWidth
-            size="small"
-            label={`${label} ${index}`}
-            value={val}
-            onChange={(e) => handleChange(index, e.target.value)}
-            onBlur={handleCommit}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                handleCommit();
-              }
-            }}
-          />
+          <Tooltip title={description ?? ""} placement="top" arrow disableInteractive>
+            <TextField
+              fullWidth
+              size="small"
+              label={`${label} ${index}`}
+              value={val}
+              onChange={(e) => handleChange(index, e.target.value)}
+              onBlur={handleCommit}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  handleCommit();
+                }
+              }}
+            />
+          </Tooltip>
           <IconButton color="primary" onClick={() => handleAdd(index)}>
             <AddIcon />
           </IconButton>

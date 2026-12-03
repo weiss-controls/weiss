@@ -76,6 +76,12 @@ the demonstration OPIs, the IOCs can be found in
 Macros are written as `$(NAME)`. `$(NAME=default)` uses `default` when `NAME` is not defined, and
 macros can be nested (e.g. `$(MOTOR_$(N))`) or defined in terms of other macros.
 
+A PV name starting with `=` is a local constant: the widget reads the value after `=` instead of
+connecting to a PV. The value can be a number (`=1`), a string (`=ON`, or `="1"` to keep a number as
+text) or an array (`=[1, 2, 3]`, `=["a", "b"]`), and may use macros. For example, a rule condition
+on `=$(HAS_TEMP)` shows a widget only on screens where the macro `HAS_TEMP` is `1`. Writes to a
+local constant are ignored. Any PV field accepts local constants, including rule conditions.
+
 ## Test it
 
 For testing connection and functionality, hit the "Runtime" switch. The app will instantly open a
