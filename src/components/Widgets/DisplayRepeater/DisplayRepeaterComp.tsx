@@ -22,7 +22,8 @@ function normalizeInstances(raw: unknown): InstanceEntry[] {
 
 /**
  * Embeds the same display once per entry of `instances`, laid out in a grid. Each copy gets the
- * shared macros overridden by its own, and is scaled into its cell keeping its aspect ratio.
+ * shared macros overridden by its own, and is scaled into its cell keeping its aspect ratio
+ * (with `embedScaling`) or placed at the cell's top-left corner at its original size.
  */
 const DisplayRepeaterComp: React.FC<WidgetUpdate> = ({ data }) => {
   const inEditMode = useUIStore((s) => s.inEditMode);
@@ -35,6 +36,7 @@ const DisplayRepeaterComp: React.FC<WidgetUpdate> = ({ data }) => {
   const y = p.y?.value ?? 0;
   const width = p.width?.value ?? 100;
   const height = p.height?.value ?? 70;
+  const fit = p.embedScaling?.value ?? true;
   const horizontal = p.horizontal?.value ?? true;
   const gap = Math.max(p.instanceGap?.value ?? 0, 0);
   const wrapCount = Math.max(Math.floor(p.instanceWrapCount?.value ?? 0), 0);
@@ -52,7 +54,11 @@ const DisplayRepeaterComp: React.FC<WidgetUpdate> = ({ data }) => {
       ),
     [instances, sharedMacros, globalMacros, outerEmbedMacros],
   );
-  const layoutKey = JSON.stringify([cells, instanceScopes.map((s) => macrosToKey(s.scopeMacros))]);
+  const layoutKey = JSON.stringify([
+    cells,
+    fit,
+    instanceScopes.map((s) => macrosToKey(s.scopeMacros)),
+  ]);
 
   const copiesRef = useRef<{ content: DisplayContent | null; widgets: Widget[][] }>({
     content: null,
@@ -67,7 +73,9 @@ const DisplayRepeaterComp: React.FC<WidgetUpdate> = ({ data }) => {
   };
 
   const resolvedPath = useEmbeddedContent(data.id, p.displayPath?.value, layoutKey, (content) =>
-    cells.flatMap((cell, i) => applyDisplayLayout(copyFor(content, i), cell, instanceScopes[i])),
+    cells.flatMap((cell, i) =>
+      applyDisplayLayout(copyFor(content, i), cell, instanceScopes[i], fit),
+    ),
   );
 
   const hasChildren = (data.children?.length ?? 0) > 0;

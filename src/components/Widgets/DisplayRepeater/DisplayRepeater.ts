@@ -26,5 +26,6 @@ export const DisplayRepeater: WidgetDefinition = {
     horizontal: { ...PROPERTY_SCHEMAS.horizontal, value: true },
     instanceGap: PROPERTY_SCHEMAS.instanceGap,
     instanceWrapCount: PROPERTY_SCHEMAS.instanceWrapCount,
+    embedScaling: PROPERTY_SCHEMAS.embedScaling,
   },
 };

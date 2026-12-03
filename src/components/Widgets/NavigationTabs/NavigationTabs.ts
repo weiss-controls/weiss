@@ -23,6 +23,7 @@ export const NavigationTabs: WidgetDefinition = {
     ...TEXT_WO_ALIGN,
     tabs: PROPERTY_SCHEMAS.tabs,
     tabOrientation: PROPERTY_SCHEMAS.tabOrientation,
+    embedScaling: PROPERTY_SCHEMAS.embedScaling,
     activeTabColor: PROPERTY_SCHEMAS.activeTabColor,
   },
 };
