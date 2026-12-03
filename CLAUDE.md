@@ -72,7 +72,8 @@ There are no automated tests. Run the checks above after changes; CI runs the sa
   (`src/components/Widgets/shared/`). Add new ones to `EMBEDDING_WIDGETS` (`embeddingWidgets.ts`),
   which the renderer, ungrouping, export and widget tree check. They build the macros of their
   content with `resolveEmbedMacros(localMacros, postRuleMacros, data.inheritedMacros)`
-  (`embeddedContent.ts`).
+  (`embeddedContent.ts`). `applyDisplayLayout` fits the content into the widget box unless
+  `embedScaling` is false; then it keeps its size and the renderer clips the children to the widget.
 - Macro layers in `editorStore`: `gridMacros` → `preRuleMacros` (+ navigation macros) →
   `postRuleMacros` (+ `globalMacros` rule values). `commit()` resolves every PV name once into the
   `runtime*` fields (`stampRuntimePVs`); subscriptions and `LiveWidget` read only those.

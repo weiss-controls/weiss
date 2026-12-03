@@ -22,5 +22,6 @@ export const EmbeddedDisplay: WidgetDefinition = {
     visible: PROPERTY_SCHEMAS.visible,
     displayPath: PROPERTY_SCHEMAS.displayPath,
     macros: PROPERTY_SCHEMAS.macros,
+    embedScaling: PROPERTY_SCHEMAS.embedScaling,
   },
 };
