@@ -6,6 +6,7 @@
  *
  * PV data is written to the Zustand pvStore and image frames to the imageStore, batched once per
  * animation frame. Only components that select a PV re-render on its updates.
+ * Local constants (`=<value>`) are written to the pvStore directly, without the server.
  */
 
 import { WSClient } from "./WSClient";
@@ -23,6 +24,7 @@ import { useWSStore } from "@src/stores/wsStore";
 import { notifyUser } from "@src/services/Notifications/Notification";
 import { pushPVHistory, clearPVHistory } from "@src/utils/historyBuffers";
 import { isTypedNumericArray } from "@src/utils/numericArray";
+import { isLocalConstant, localConstantData } from "@src/utils/localConstant";
 
 /** Maximum age of an image PV's summary in the PV store (keeps its timestamp current) */
 const IMAGE_SUMMARY_INTERVAL_MS = 1000;
@@ -32,6 +34,10 @@ let ws: WSClient | null = null;
 let wantedPVs: string[] = [];
 /** PVs currently subscribed on the server */
 let subscribedPVs = new Set<string>();
+/** Local constants the session should serve */
+let wantedConstants: string[] = [];
+/** Local constants currently in the PV store */
+let servedConstants = new Set<string>();
 /**
  * PV updates accumulate here between animation frames. One requestAnimationFrame flush writes
  * them to the stores, capping the re-render rate at the display rate.
@@ -168,6 +174,30 @@ function syncSubscriptions() {
   subscribedPVs = wanted;
 }
 
+/** Writes and removes the difference between the wanted and served local constants. */
+function syncLocalConstants() {
+  if (!ws) return;
+  const wanted = new Set(wantedConstants);
+  const toRemove = [...servedConstants].filter((name) => !wanted.has(name));
+  const updates: Record<string, PVData> = {};
+  for (const name of wantedConstants) {
+    if (servedConstants.has(name)) continue;
+    const data = localConstantData(name);
+    if (data) updates[name] = data;
+  }
+  if (toRemove.length > 0) usePVStore.getState().removePVs(toRemove);
+  if (Object.keys(updates).length > 0) usePVStore.getState().setPVs(updates);
+  servedConstants = wanted;
+}
+
+/** Removes the data of the PVs served by the server, keeping the local constants. */
+function clearServerPVs() {
+  const constants = Object.fromEntries(
+    Object.entries(usePVStore.getState().pvs).filter(([name]) => servedConstants.has(name)),
+  );
+  usePVStore.setState({ pvs: constants });
+}
+
 function handleConnect(connected: boolean) {
   useWSStore.getState().setWSConnected(connected);
   useImageStore.getState().setConnected(connected);
@@ -183,15 +213,20 @@ function handleConnect(connected: boolean) {
     pendingPVs = {};
     pendingFrames = {};
     imageSummaries = {};
-    usePVStore.getState().clearPVs();
+    clearServerPVs();
     clearPVHistory();
   }
 }
 
-/** Sets the PVs to subscribe; applied now if connected, otherwise on connect. */
+/**
+ * Sets the PVs to subscribe; applied now if connected, otherwise on connect. Local constants are
+ * served by the session itself while it runs.
+ */
 export function setSubscribedPVs(pvs: string[]) {
-  wantedPVs = pvs;
+  wantedPVs = pvs.filter((pv) => !isLocalConstant(pv));
+  wantedConstants = pvs.filter(isLocalConstant);
   syncSubscriptions();
+  syncLocalConstants();
 }
 
 /** Stops the current WebSocket session and clears all PV data. */
@@ -205,6 +240,7 @@ export function stopSession() {
     rafHandle = null;
   }
   subscribedPVs = new Set();
+  servedConstants = new Set();
   pendingPVs = {};
   pendingFrames = {};
   imageSummaries = {};
@@ -229,12 +265,14 @@ export function startNewSession() {
     },
   );
   ws = client;
+  syncLocalConstants();
   client.open();
   armLostNotice();
 }
 
-/** Writes a new value to a PV. */
+/** Writes a new value to a PV; writes to a local constant are ignored. */
 export function writePVValue(pv: string, newValue: PVWriteValue) {
+  if (isLocalConstant(pv)) return;
   ws?.write(pv, newValue);
 }
 

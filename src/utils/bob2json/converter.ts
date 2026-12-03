@@ -22,6 +22,7 @@ import {
   colorToRgba,
   extractFontProps,
   getNumericProperty,
+  isConstantFormula,
   isLocalPV,
   isPhoebusFormula,
   isTrue,
@@ -43,20 +44,18 @@ export interface ConversionResult {
   warnings: string[];
 }
 
-/** Warns about PV names WEISS cannot connect to; returns false for those to drop. */
-function checkPVName(pvName: unknown, widgetLabel: string, warnings: string[]): boolean {
-  if (isPhoebusFormula(pvName)) {
+/** Warns about PV names WEISS cannot connect to or evaluate; formulas become local constants. */
+function checkPVName(pvName: unknown, widgetLabel: string, warnings: string[]): void {
+  if (typeof pvName === "string" && isPhoebusFormula(pvName) && !isConstantFormula(pvName)) {
     warnings.push(
-      `Widget "${widgetLabel}": formula PV "${String(pvName)}" is not supported - dropped.`,
+      `Widget "${widgetLabel}": formula PV "${pvName}" is not evaluated - imported as a local constant.`,
     );
-    return false;
   }
   if (isLocalPV(pvName)) {
     warnings.push(
       `Widget "${widgetLabel}": local/simulated PV "${String(pvName)}" is not supported.`,
     );
   }
-  return true;
 }
 
 /**
@@ -145,7 +144,8 @@ function convertWidget(
     if (raw === undefined || raw === null) continue;
 
     if (phoebusKey === PhoebusProperty.PV_NAME) {
-      if (typeof raw === "string" && checkPVName(raw, widgetLabel, warnings)) {
+      if (typeof raw === "string") {
+        checkPVName(raw, widgetLabel, warnings);
         properties[weissKey] = raw.trim();
       }
       continue;
@@ -414,10 +414,8 @@ function convertWidget(
 
   if (phWidget.type === PhoebusWidgetType.ACTION_BUTTON) {
     if (actionButton.mode === "write_pv") {
-      if (
-        actionButton.pvName !== undefined &&
-        checkPVName(actionButton.pvName, widgetLabel, warnings)
-      ) {
+      if (actionButton.pvName !== undefined) {
+        checkPVName(actionButton.pvName, widgetLabel, warnings);
         properties.pvName = actionButton.pvName;
       }
       if (actionButton.actionValue !== undefined) {

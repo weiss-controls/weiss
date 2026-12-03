@@ -193,9 +193,24 @@ export function mapDisplayFormat(raw: unknown): ValueDisplayFormat | undefined {
   return PHOEBUS_FORMATS[index];
 }
 
-/** Phoebus formula PVs (e.g. `=timestamp(...)`) have no WEISS equivalent. */
+/** Phoebus formula PVs (`=...`), imported as WEISS local constants */
 export function isPhoebusFormula(raw: unknown): boolean {
   return typeof raw === "string" && raw.trim().startsWith("=");
+}
+
+/**
+ * Whether a formula is a plain value (number, quoted string or array) that a local constant
+ * reproduces; other formulas (functions, PV references) are not evaluated.
+ */
+export function isConstantFormula(raw: string): boolean {
+  const text = raw.trim().slice(1).trim();
+  if (text !== "" && Number.isFinite(Number(text))) return true;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return typeof parsed === "string" || Array.isArray(parsed);
+  } catch {
+    return false;
+  }
 }
 
 /** Local and simulated Phoebus PVs, not served by epicsWS. */
@@ -279,13 +294,13 @@ export function mapTraces(
   let xPv: string | undefined;
 
   for (const trace of traces) {
-    if (xyPlot && !xPv && trace.xPv && !isPhoebusFormula(trace.xPv)) xPv = trace.xPv;
+    if (xyPlot && !xPv && trace.xPv) xPv = trace.xPv;
   }
 
   if (xPv) pvNames.push(xPv);
 
   for (const trace of traces) {
-    if (!trace.yPv || isPhoebusFormula(trace.yPv)) continue;
+    if (!trace.yPv) continue;
     pvNames.push(trace.yPv);
     lineColors.push(colorToRgba(trace.color) ?? COLORS.graphLineColor);
   }
