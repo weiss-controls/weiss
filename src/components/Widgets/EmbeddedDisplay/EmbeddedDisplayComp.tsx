@@ -23,16 +23,17 @@ const EmbeddedDisplayComp: React.FC<WidgetUpdate> = ({ data }) => {
   const y = p.y?.value ?? 0;
   const width = p.width?.value ?? 100;
   const height = p.height?.value ?? 70;
+  const fit = p.embedScaling?.value ?? true;
 
   const outerEmbedMacros = data.embedMacros;
   const scope = useMemo(
     () => resolveEmbedScope(displayMacros, globalMacros, outerEmbedMacros),
     [displayMacros, globalMacros, outerEmbedMacros],
   );
-  const layoutKey = `${x}|${y}|${width}|${height}|${macrosToKey(scope.scopeMacros)}`;
+  const layoutKey = `${x}|${y}|${width}|${height}|${fit}|${macrosToKey(scope.scopeMacros)}`;
 
   const resolvedPath = useEmbeddedContent(data.id, p.displayPath?.value, layoutKey, (content) =>
-    applyDisplayLayout(content, { x, y, width, height }, scope),
+    applyDisplayLayout(content, { x, y, width, height }, scope, fit),
   );
 
   const hasChildren = (data.children?.length ?? 0) > 0;
