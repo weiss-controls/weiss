@@ -154,6 +154,7 @@ def run_git(
     allow_fail: bool = False,
     timeout: int = 30,
     identity: Tuple[str, str] = DEFAULT_GIT_IDENTITY,
+    strip: bool = True,
 ) -> str:
     """Run git command and raise exception if allow_fail==False (default)"""
     try:
@@ -173,7 +174,7 @@ def run_git(
             text=True,
             timeout=timeout,
         )
-        return result.stdout.strip()
+        return result.stdout.strip() if strip else result.stdout
     except subprocess.TimeoutExpired:
         if allow_fail:
             return ""
@@ -244,28 +245,31 @@ def get_user_worktree_path(repo_id: str, user: User) -> str:
 
 
 def get_working_tree_status(repo_path: str) -> GitWorkingTreeStatus:
+    # -z: NUL-separated, unquoted paths; -uall: list files inside untracked folders.
+    # Not stripped: the first entry may start with a space (e.g. " M path").
     raw = run_git(
-        ["status", "--porcelain"],
+        ["status", "--porcelain", "-z", "--untracked-files=all"],
         cwd=repo_path,
+        strip=False,
     )
 
     files: list[GitFileStatus] = []
+    entries = iter(raw.split("\0"))
 
-    for line in raw.splitlines():
-        code = line[:2]
-        path = line[3:]
+    for entry in entries:
+        if not entry:
+            continue
+        code = entry[:2]
+        path = entry[3:]
 
         if code == "??":
             files.append(GitFileStatus(path=path, status="untracked"))
-        elif "R" in code:
-            # if porcelain returns rename as "old -> new", report old path as
-            # deleted and new as renamed. The difference doesn't matter for FE
-            parts = path.split(" -> ", 1)
-            if len(parts) == 2:
-                files.append(GitFileStatus(path=parts[0], status="deleted"))
-                files.append(GitFileStatus(path=parts[1], status="renamed"))
-            else:
-                files.append(GitFileStatus(path=path, status="renamed"))
+        elif "R" in code or "C" in code:
+            # with -z, the source path follows as the next entry
+            old_path = next(entries, "")
+            if "R" in code and old_path:
+                files.append(GitFileStatus(path=old_path, status="deleted"))
+            files.append(GitFileStatus(path=path, status="renamed"))
         elif "D" in code:
             files.append(GitFileStatus(path=path, status="deleted"))
         elif "A" in code:
