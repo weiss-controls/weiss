@@ -131,9 +131,11 @@ fields. At render time, `LiveWidget` adds the PV macros of the widget (`$(pvname
 
 Embedding widgets build the macro scope of their content with `resolveEmbedScope`: their own table
 (the `macros` property, the active tab or the repeater instance) resolved against the global macros
-and the tables of the embeds around them (`Widget.embedMacros`). The content is substituted with the
-whole scope, and its widgets get the embed tables as `embedMacros`. A navigation button forwards the
-navigation macros of the screen, its `embedMacros` and its own macros to the display it opens.
+and the tables of the embeds around them (`Widget.embedMacros`). The grid macros of the embedded
+display are added as defaults (`withGridMacros`): they apply only to names the scope does not
+define. The content is substituted with the whole scope, and its widgets get the embed tables and
+the grid macros as `embedMacros`. A navigation button forwards the navigation macros of the screen,
+its `embedMacros` and its own macros to the display it opens.
 
 #### Rendering layer
 

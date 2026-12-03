@@ -21,6 +21,8 @@ const _contentCache = new Map<string, Promise<ExportedWidget[]>>();
 /** Parsed, bounds-computed content ready to be scaled into a target box. */
 export interface DisplayContent {
   baseWidgets: Widget[];
+  /** Macro table of the display's grid, the defaults of its macro scope */
+  gridMacros: Record<string, string>;
   natW: number;
   natH: number;
   minX: number;
@@ -170,6 +172,20 @@ export function resolveEmbedScope(
   };
 }
 
+/**
+ * Add the grid macros of the embedded display to its scope, as defaults: a macro defined by the
+ * scope keeps its value. Grid macro values may reference each other and the scope.
+ */
+export function withGridMacros(scope: EmbedScope, gridMacros: Record<string, string>): EmbedScope {
+  const keys = Object.keys(gridMacros);
+  if (keys.length === 0) return scope;
+  const merged = { ...gridMacros, ...scope.scopeMacros };
+  const scopeMacros = { ...resolveMacroRecord(gridMacros, merged), ...scope.scopeMacros };
+  const embedMacros = { ...scope.embedMacros };
+  for (const key of keys) embedMacros[key] = scopeMacros[key];
+  return { scopeMacros, embedMacros };
+}
+
 /** Assign new UUIDs to avoid ID clashes when multiple instances of the same display exist. */
 export function assignNewIds(w: Widget): Widget {
   return {
@@ -211,12 +227,15 @@ export async function fetchDisplayContent(
     .filter((widget): widget is Widget => widget !== null)
     .map(assignNewIds);
 
-  return { baseWidgets, ...computeNatBounds(exported) };
+  const grid = exported.find((w) => w.widgetName === "GridZone");
+  const gridMacros = (grid?.properties?.macros as Record<string, string> | undefined) ?? {};
+
+  return { baseWidgets, gridMacros, ...computeNatBounds(exported) };
 }
 
 /**
  * Scale previously fetched content (see `fetchDisplayContent`) into a target box, substitute the
- * scope macros and set the widgets' `embedMacros`.
+ * scope macros (with the display's grid macros as defaults) and set the widgets' `embedMacros`.
  */
 export function applyDisplayLayout(
   content: DisplayContent,
@@ -231,8 +250,9 @@ export function applyDisplayLayout(
   const offsetY = box.y + (box.height - natH * scale) / 2;
 
   const scaled = scaleWidgets(baseWidgets, scale, offsetX, offsetY, minX, minY);
-  const substituted = substituteMacrosInWidgetTree(scaled, scope.scopeMacros);
-  return setEmbedMacros(substituted, scope.embedMacros);
+  const { scopeMacros, embedMacros } = withGridMacros(scope, content.gridMacros);
+  const substituted = substituteMacrosInWidgetTree(scaled, scopeMacros);
+  return setEmbedMacros(substituted, embedMacros);
 }
 
 function setEmbedMacros(widgets: Widget[], embedMacros: Record<string, string>): Widget[] {
