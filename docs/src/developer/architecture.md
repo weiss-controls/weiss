@@ -256,6 +256,11 @@ concept was based on [ORNL PV Web Socket (PVWS)](https://github.com/ornl-epics/p
 Based on the default protocol (see [Environment Variables](../production/env_variables.md)) or the
 channel prefix of the PV names (e.g `pva://` or `ca://`), the WS chooses the correct provider.
 
+PV names starting with `=` are local constants (`src/utils/localConstant.ts`) and never reach
+`epicsWS`. The WebSocket session takes them out of the subscribed list and writes their parsed value
+to `pvStore` under the macro-resolved name, while the session runs and regardless of the connection.
+Widgets, rules and `globalMacros` rules read them like any PV. Writes to them are ignored.
+
 The incoming messages from all origins are parsed through a common interface defined on `pvParser`
 source file. This results in a standard structure in the format of the `PVData` class, regardless of
 the origin of the message.
