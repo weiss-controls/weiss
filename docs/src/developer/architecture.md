@@ -111,6 +111,23 @@ The state management layer is the brains of the application. All global UI state
 through one of the above.  
 :::
 
+#### Macro resolution
+
+Macros (`$(NAME)` or `$(NAME=default)`) are substituted by the helpers in `src/utils/macros.ts`.
+`editorStore` keeps them in three layers:
+
+- `gridMacros`: the macro table of the grid.
+- `preRuleMacros`: grid macros plus the navigation macros the screen was opened with.
+- `postRuleMacros`: pre-rule macros plus the values of `globalMacros` rules, which `actions.ts`
+  evaluates on every PV update.
+
+`commit()` resolves the PV names of every widget against `postRuleMacros`, and `LiveWidget` adds the
+PV macros (`$(pvname)`, `$(pvvalue)`, ...) at render time.
+
+Embedded displays (`embeddedContent.ts`) resolve their own macros against `postRuleMacros` and the
+macros of the embeds around them, with the grid macros of the embedded file as defaults. Their
+widgets keep the result in `inheritedMacros`, which nested embeds and navigation buttons pass on.
+
 #### Rendering layer
 
 - **`GridZoneComp`** - the main editor canvas. It handles drag-and-drop of new widgets, panning,

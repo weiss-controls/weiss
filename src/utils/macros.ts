@@ -3,7 +3,14 @@
 
 import { flattenWidgetTree } from "@src/stores/widgetHelpers";
 import type { PVData } from "@src/types/epicsWS";
-import type { PropertyKey, Widget, WidgetProperties, WidgetProperty } from "@src/types/widgets";
+import type {
+  PropertyKey,
+  PropertyValue,
+  Rule,
+  Widget,
+  WidgetProperties,
+  WidgetProperty,
+} from "@src/types/widgets";
 import { evaluateRules } from "./ruleEngine";
 import { collectRulePVNames } from "./ruleCompatibility";
 
@@ -107,7 +114,7 @@ export function composeForwardNavigationMacros(
  * @param substitutedPVName The widget's PV name after user macros are applied.
  * @param pvData            Resolved PV data for this widget (may be undefined).
  */
-export function buildRuntimeMacros(
+export function buildPVMacros(
   substitutedPVName: string | undefined,
   pvData: PVData | undefined,
 ): Record<string, string> {
@@ -124,6 +131,15 @@ export function buildRuntimeMacros(
     macros["$(pvvalue)"] = "";
   }
   return macros;
+}
+
+/** Macros seen by one widget: the given macros plus its PV macros ($(pvname), ...). */
+export function buildWidgetMacros(
+  macros: Record<string, string>,
+  pvName: string | undefined,
+  pvData: PVData | undefined,
+): Record<string, string> {
+  return { ...macros, ...buildPVMacros(pvName, pvData) };
 }
 
 /**
@@ -176,11 +192,40 @@ export function substituteTextProps(
   return changed ? result : props;
 }
 
+/** Rule value with macros substituted in a string or in the values of a macro record */
+function substituteRuleValue(value: PropertyValue, macros: Record<string, string>): PropertyValue {
+  if (typeof value === "string") return substituteMacroInStr(value, macros);
+  if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+    const substituted = resolveMacroRecord(value, macros);
+    return sameRecord(substituted, value) ? value : substituted;
+  }
+  return value;
+}
+
+/** Rule with macros substituted in its PV names and values; an unchanged rule keeps its reference. */
+function substituteRuleMacros(rule: Rule, macros: Record<string, string>): Rule {
+  let changed = false;
+  const rulesets = rule.rulesets.map((ruleset) => {
+    const conditions = ruleset.conditions.map((c) => {
+      const pvName = substituteMacroInStr(c.pvName, macros);
+      return pvName === c.pvName ? c : { ...c, pvName };
+    });
+    const pvNames = ruleset.pvNames.map((pv) => substituteMacroInStr(pv, macros));
+    const value = substituteRuleValue(ruleset.value, macros);
+    const unchanged =
+      value === ruleset.value &&
+      sameList(pvNames, ruleset.pvNames) &&
+      conditions.every((c, i) => c === ruleset.conditions[i]);
+    if (unchanged) return ruleset;
+    changed = true;
+    return { ...ruleset, conditions, pvNames, value };
+  });
+  return changed ? { ...rule, rulesets } : rule;
+}
+
 /**
- * Recursively substitute macros in widget properties and rule pv targets.
- * Intended for cases where a whole widget subtree needs macro expansion
- * (e.g. Embedded Display children) while preserving unchanged references
- * whenever possible.
+ * Substitutes macros in a widget subtree (properties, rules, children), e.g. embedded content.
+ * Unchanged widgets keep their reference.
  */
 export function substituteMacrosInWidgetTree(
   widgets: Widget[],
@@ -190,155 +235,45 @@ export function substituteMacrosInWidgetTree(
 
   let anyChanged = false;
   const updatedWidgets = widgets.map((w) => {
-    let editableProperties = substituteTextProps(w.editableProperties, macros);
-    let rules = w.rules;
-    let changed = editableProperties !== w.editableProperties;
+    const editableProperties = substituteTextProps(w.editableProperties, macros);
+    const rules = w.rules?.map((r) => substituteRuleMacros(r, macros));
+    const rulesChanged = !!rules && rules.some((r, i) => r !== w.rules![i]);
+    const children = w.children && substituteMacrosInWidgetTree(w.children, macros);
 
-    if (editableProperties.pvName?.value) {
-      const oldPVName = editableProperties.pvName.value;
-      const newPVName = substituteMacroInStr(oldPVName, macros);
-      if (newPVName !== oldPVName) {
-        editableProperties = {
-          ...editableProperties,
-          pvName: { ...editableProperties.pvName, value: newPVName },
-        };
-        changed = true;
-      }
-    }
-
-    if (editableProperties.pvNames?.value && editableProperties.pvNames.value.length > 0) {
-      const original = editableProperties.pvNames.value;
-      const substituted = original.map((pv) => substituteMacroInStr(pv, macros));
-      if (substituted.some((pv, idx) => pv !== original[idx])) {
-        editableProperties = {
-          ...editableProperties,
-          pvNames: { ...editableProperties.pvNames, value: substituted },
-        };
-        changed = true;
-      }
-    }
-
-    if (w.rules?.length) {
-      let rulesChanged = false;
-      const nextRules = w.rules.map((r) => {
-        let ruleChanged = false;
-
-        const nextRulesets = r.rulesets.map((ruleset) => {
-          let rulesetChanged = false;
-
-          const nextConditions = ruleset.conditions.map((c) => {
-            const nextPVName = substituteMacroInStr(c.pvName, macros);
-            if (nextPVName !== c.pvName) {
-              rulesetChanged = true;
-              return { ...c, pvName: nextPVName };
-            }
-            return c;
-          });
-
-          const nextPVNames = ruleset.pvNames.map((pv) => {
-            const nextPV = substituteMacroInStr(pv, macros);
-            if (nextPV !== pv) {
-              rulesetChanged = true;
-            }
-            return nextPV;
-          });
-
-          let nextValue = ruleset.value;
-          if (typeof ruleset.value === "string") {
-            const substituted = substituteMacroInStr(ruleset.value, macros);
-            if (substituted !== ruleset.value) {
-              nextValue = substituted;
-              rulesetChanged = true;
-            }
-          } else if (
-            ruleset.value !== null &&
-            typeof ruleset.value === "object" &&
-            !Array.isArray(ruleset.value)
-          ) {
-            const substitutedRecord = Object.fromEntries(
-              Object.entries(ruleset.value).map(([k, v]) => [k, substituteMacroInStr(v, macros)]),
-            );
-            const changed = Object.entries(substitutedRecord).some(
-              ([k, v]) => v !== (ruleset.value as Record<string, string>)[k],
-            );
-            if (changed) {
-              nextValue = substitutedRecord;
-              rulesetChanged = true;
-            }
-          }
-
-          if (!rulesetChanged) return ruleset;
-          ruleChanged = true;
-          return {
-            ...ruleset,
-            conditions: nextConditions,
-            pvNames: nextPVNames,
-            value: nextValue,
-          };
-        });
-
-        if (!ruleChanged) return r;
-        rulesChanged = true;
-        return {
-          ...r,
-          rulesets: nextRulesets,
-        };
-      });
-
-      if (rulesChanged) {
-        rules = nextRules;
-        changed = true;
-      }
-    }
-
-    const children = w.children ? substituteMacrosInWidgetTree(w.children, macros) : undefined;
-    if (children && children !== w.children) {
-      changed = true;
-    }
-
-    if (!changed) return w;
-
+    if (editableProperties === w.editableProperties && !rulesChanged && children === w.children)
+      return w;
     anyChanged = true;
-    return {
-      ...w,
-      editableProperties,
-      children,
-      rules,
-    };
+    return { ...w, editableProperties, rules: rulesChanged ? rules : w.rules, children };
   });
 
   return anyChanged ? updatedWidgets : widgets;
 }
 
 /**
- * Walks every widget in the tree (including nested children), evaluates their
- * rules against the current PV state, and aggregates any `globalMacros` action
- * values into a single map.
+ * Evaluates the `globalMacros` rules of every widget in the tree (nested ones included) against
+ * the current PV state and the pre-rule macros, and merges their values; later widgets win.
+ * Embedded widgets take part as widgets of the screen that embeds them.
  */
-export function collectGlobalMacroOverrides(
+export function collectRuleMacros(
   widgets: Widget[],
   pvState: Record<string, PVData>,
-  baseGlobalMacros: Record<string, string>,
+  preRuleMacros: Record<string, string>,
 ): Record<string, string> {
-  let overrides: Record<string, string> = {};
+  let ruleMacros: Record<string, string> = {};
   for (const w of flattenWidgetTree(widgets)) {
-    if (!w.rules?.length) continue;
-    const hasGlobMacroRule = w.rules.some((r) => r.targetProperty === "globalMacros");
-    if (!hasGlobMacroRule) continue;
-    const wPvName = w.runtimePVName;
-    const wPvData = wPvName ? pvState[wPvName] : undefined;
-    const wInternalMacros = buildRuntimeMacros(wPvName, wPvData);
-    const wMacros =
-      Object.keys(wInternalMacros).length > 0
-        ? { ...baseGlobalMacros, ...wInternalMacros }
-        : baseGlobalMacros;
-    const wRuleEvalMacros = wPvName ? { ...wMacros, "$(pvname)": wPvName } : wMacros;
-    const wOverrides = evaluateRules(w.rules, pvState, wRuleEvalMacros);
-    if (wOverrides.globalMacros && typeof wOverrides.globalMacros === "object") {
-      overrides = { ...overrides, ...(wOverrides.globalMacros as Record<string, string>) };
+    if (!w.rules?.some((r) => r.targetProperty === "globalMacros")) continue;
+    const pvName = w.runtimePVName;
+    const widgetMacros = buildWidgetMacros(
+      preRuleMacros,
+      pvName,
+      pvName ? pvState[pvName] : undefined,
+    );
+    const values = evaluateRules(w.rules, pvState, widgetMacros).globalMacros;
+    if (values && typeof values === "object") {
+      ruleMacros = { ...ruleMacros, ...(values as Record<string, string>) };
     }
   }
-  return overrides;
+  return ruleMacros;
 }
 
 /** Macro-resolved values of the widget's PV-valued properties (`isPV`), by property name */
@@ -362,7 +297,50 @@ function sameRecord(a: Record<string, string> | undefined, b: Record<string, str
   return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key]);
 }
 
-/** Stamps runtimePVName/runtimePVNames/runtimeAuxPVs; unchanged widgets keep their reference. */
+function sameList(a: string[] | undefined, b: string[] | undefined) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
+/** PV names a rule reads (condition PVs) or can switch the widget to (`pvName`/`pvNames` values) */
+function ruleSubscriptionPVs(rule: Rule): string[] {
+  const pvs = collectRulePVNames(rule);
+  for (const ruleset of rule.rulesets) {
+    if (rule.targetProperty === "pvName" && typeof ruleset.value === "string") {
+      pvs.push(ruleset.value);
+    } else if (rule.targetProperty === "pvNames" && Array.isArray(ruleset.value)) {
+      pvs.push(...ruleset.value.filter((pv): pv is string => typeof pv === "string"));
+    }
+  }
+  return pvs;
+}
+
+/**
+ * Macro-resolved PV names of the widget's rules. `$(pvname)` resolves to the widget's PV, as in
+ * rule evaluation; without a widget PV it resolves to an empty name, which is skipped.
+ */
+function resolveRulePVs(
+  w: Widget,
+  macros: Record<string, string>,
+  runtimePVName: string | undefined,
+): string[] | undefined {
+  if (!w.rules?.length) return undefined;
+  const ruleMacros = { ...macros, "$(pvname)": runtimePVName ?? "" };
+  const resolved = new Set<string>();
+  for (const rule of w.rules) {
+    for (const pv of ruleSubscriptionPVs(rule)) {
+      const resolvedPV = substituteMacroInStr(pv, ruleMacros);
+      if (resolvedPV) resolved.add(resolvedPV);
+    }
+  }
+  return resolved.size > 0 ? [...resolved] : undefined;
+}
+
+/**
+ * Stamps the macro-resolved PV names of a widget and its children (`runtimePVName`,
+ * `runtimePVNames`, `runtimeAuxPVs`, `runtimeRulePVs`); unchanged widgets keep their reference.
+ */
 export function stampRuntimePVs(w: Widget, macros: Record<string, string>): Widget {
   const pvName = w.editableProperties?.pvName?.value;
   const pvNames = w.editableProperties?.pvNames?.value;
@@ -370,58 +348,49 @@ export function stampRuntimePVs(w: Widget, macros: Record<string, string>): Widg
   const runtimePVName = pvName ? substituteMacroInStr(pvName, macros) : undefined;
   const runtimePVNames = pvNames?.map((name) => substituteMacroInStr(name, macros));
   const runtimeAuxPVs = resolveAuxPVs(w, macros);
+  const runtimeRulePVs = resolveRulePVs(w, macros, runtimePVName);
   const children = w.children?.map((c) => stampRuntimePVs(c, macros));
 
   const pvNameUnchanged = runtimePVName === w.runtimePVName;
-  const pvNamesUnchanged =
-    (!runtimePVNames && !w.runtimePVNames) ||
-    (runtimePVNames?.length === w.runtimePVNames?.length &&
-      runtimePVNames?.every((v, i) => v === w.runtimePVNames![i]));
-  const childrenUnchanged = !children || children.every((c, i) => c === w.children![i]);
+  const pvNamesUnchanged = sameList(runtimePVNames, w.runtimePVNames);
   const auxPVsUnchanged = sameRecord(runtimeAuxPVs, w.runtimeAuxPVs);
+  const rulePVsUnchanged = sameList(runtimeRulePVs, w.runtimeRulePVs);
+  const childrenUnchanged = !children || children.every((c, i) => c === w.children![i]);
 
-  if (pvNameUnchanged && pvNamesUnchanged && childrenUnchanged && auxPVsUnchanged) return w;
+  if (
+    pvNameUnchanged &&
+    pvNamesUnchanged &&
+    auxPVsUnchanged &&
+    rulePVsUnchanged &&
+    childrenUnchanged
+  )
+    return w;
 
   return {
     ...w,
     ...(runtimePVName !== undefined ? { runtimePVName } : {}),
     ...(runtimePVNames !== undefined ? { runtimePVNames } : {}),
     ...(auxPVsUnchanged ? {} : { runtimeAuxPVs }),
+    ...(rulePVsUnchanged ? {} : { runtimeRulePVs }),
     ...(children ? { children } : {}),
   };
 }
 
-/**
- * Flat deduplicated list of all resolved PV names that need WebSocket subscriptions:
- * widget runtime PV names plus rule condition/action PV targets.
- */
-export function collectResolvedPVs(widgets: Widget[], macros: Record<string, string>): string[] {
+/** Stamped PV names a widget needs data for, without its auxiliary PVs */
+export function widgetSubscriptionPVs(w: Widget): string[] {
+  return [
+    ...(w.runtimePVName ? [w.runtimePVName] : []),
+    ...(w.runtimePVNames ?? []),
+    ...(w.runtimeRulePVs ?? []),
+  ];
+}
+
+/** Deduplicated stamped PV names of the whole tree (see `stampRuntimePVs`), to subscribe to */
+export function collectResolvedPVs(widgets: Widget[]): string[] {
   const pvSet = new Set<string>();
-  const addResolved = (pv: unknown) => {
-    if (typeof pv !== "string" || !pv) return;
-    const substituted = substituteMacroInStr(pv, macros);
-    if (substituted) pvSet.add(substituted);
-  };
-  const collect = (list: Widget[]) => {
-    for (const w of list) {
-      if (w.runtimePVName) pvSet.add(w.runtimePVName);
-      if (w.runtimePVNames) for (const pv of w.runtimePVNames) pvSet.add(pv);
-      if (w.runtimeAuxPVs) for (const pv of Object.values(w.runtimeAuxPVs)) pvSet.add(pv);
-      for (const rule of w.rules ?? []) {
-        for (const pv of collectRulePVNames(rule)) addResolved(pv);
-        // Pre-subscribe PV targets when a rule can switch pvName/pvNames
-        if (rule.targetProperty === "pvName") {
-          for (const ruleset of rule.rulesets) addResolved(ruleset.value);
-        }
-        if (rule.targetProperty === "pvNames") {
-          for (const ruleset of rule.rulesets) {
-            if (Array.isArray(ruleset.value)) ruleset.value.forEach(addResolved);
-          }
-        }
-      }
-      if (w.children?.length) collect(w.children);
-    }
-  };
-  collect(widgets);
+  for (const w of flattenWidgetTree(widgets)) {
+    for (const pv of widgetSubscriptionPVs(w)) pvSet.add(pv);
+    for (const pv of Object.values(w.runtimeAuxPVs ?? {})) pvSet.add(pv);
+  }
   return [...pvSet];
 }

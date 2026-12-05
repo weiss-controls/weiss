@@ -10,7 +10,7 @@ import {
   assignNewIds,
   computeInstanceCells,
   macrosToKey,
-  resolveDisplayMacros,
+  resolveEmbedMacros,
   type DisplayContent,
 } from "@components/Widgets/shared/embeddedContent";
 import { useEmbeddedContent } from "@components/Widgets/shared/useEmbeddedContent";
@@ -26,7 +26,7 @@ function normalizeInstances(raw: unknown): InstanceEntry[] {
  */
 const DisplayRepeaterComp: React.FC<WidgetUpdate> = ({ data }) => {
   const inEditMode = useUIStore((s) => s.inEditMode);
-  const globalMacros = useEditorStore((s) => s.globalMacros);
+  const postRuleMacros = useEditorStore((s) => s.postRuleMacros);
   const p = data.editableProperties;
 
   const sharedMacros = p.macros?.value;
@@ -44,14 +44,15 @@ const DisplayRepeaterComp: React.FC<WidgetUpdate> = ({ data }) => {
       computeInstanceCells({ x, y, width, height }, instances.length, horizontal, gap, wrapCount),
     [x, y, width, height, instances.length, horizontal, gap, wrapCount],
   );
+  const inheritedMacros = data.inheritedMacros;
   const instanceMacros = useMemo(
     () =>
       instances.map((inst) =>
-        resolveDisplayMacros({ ...sharedMacros, ...inst.macros }, globalMacros),
+        resolveEmbedMacros({ ...sharedMacros, ...inst.macros }, postRuleMacros, inheritedMacros),
       ),
-    [instances, sharedMacros, globalMacros],
+    [instances, sharedMacros, postRuleMacros, inheritedMacros],
   );
-  const layoutKey = JSON.stringify([cells, instanceMacros.map((m) => macrosToKey(m.all))]);
+  const layoutKey = JSON.stringify([cells, instanceMacros.map((m) => macrosToKey(m.effective))]);
 
   const copiesRef = useRef<{ content: DisplayContent | null; widgets: Widget[][] }>({
     content: null,

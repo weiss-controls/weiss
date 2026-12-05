@@ -10,7 +10,7 @@ import { useEditorStore } from "@src/stores/editorStore";
 import {
   applyDisplayLayout,
   macrosToKey,
-  resolveDisplayMacros,
+  resolveEmbedMacros,
   type TargetBox,
 } from "@components/Widgets/shared/embeddedContent";
 import { useEmbeddedContent } from "@components/Widgets/shared/useEmbeddedContent";
@@ -23,7 +23,7 @@ function normalizeTabs(raw: unknown): TabEntry[] {
 }
 
 const NavigationTabsComp: React.FC<WidgetUpdate> = ({ data }) => {
-  const globalMacros = useEditorStore((s) => s.globalMacros);
+  const postRuleMacros = useEditorStore((s) => s.postRuleMacros);
   const p = data.editableProperties;
 
   const tabs = useMemo(() => normalizeTabs(p.tabs?.value), [p.tabs?.value]);
@@ -86,11 +86,12 @@ const NavigationTabsComp: React.FC<WidgetUpdate> = ({ data }) => {
     ? { x: x + tabBarSize, y, width: Math.max(width - tabBarSize, 0), height }
     : { x, y: y + tabBarSize, width, height: Math.max(height - tabBarSize, 0) };
 
+  const inheritedMacros = data.inheritedMacros;
   const macros = useMemo(
-    () => resolveDisplayMacros(activeEntry?.macros, globalMacros),
-    [activeEntry?.macros, globalMacros],
+    () => resolveEmbedMacros(activeEntry?.macros, postRuleMacros, inheritedMacros),
+    [activeEntry?.macros, postRuleMacros, inheritedMacros],
   );
-  const layoutKey = `${contentBox.x}|${contentBox.y}|${contentBox.width}|${contentBox.height}|${macrosToKey(macros.all)}`;
+  const layoutKey = `${contentBox.x}|${contentBox.y}|${contentBox.width}|${contentBox.height}|${macrosToKey(macros.effective)}`;
 
   // Only the active tab's content is loaded, as `data.children`.
   useEmbeddedContent(data.id, activeEntry?.displayPath, layoutKey, (content) =>

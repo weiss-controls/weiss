@@ -14,7 +14,7 @@ import {
 import { notifyUser } from "@src/services/Notifications/Notification";
 import { usePVStore } from "@src/stores/pvStore";
 import { setSubscribedPVs, startNewSession, stopSession } from "@src/services/WSClient/session";
-import { collectGlobalMacroOverrides, composeForwardNavigationMacros } from "@src/utils/macros";
+import { collectRuleMacros, composeForwardNavigationMacros } from "@src/utils/macros";
 import { resolveRepoPath } from "@src/utils/repoPath";
 import { convertDisplay, parsePhoebus } from "@src/utils/bob2json";
 import {
@@ -81,22 +81,22 @@ function scheduleAutoSave() {
   pendingSave = { timer: setTimeout(flushAutoSave, AUTO_SAVE_DELAY), save };
 }
 
-/** Keeps the rule-driven macro overrides in sync with live PV data (runtime only). */
+/** Keeps the rule macros in sync with live PV data (runtime only). */
 function startRuleMacroSync() {
   let lastJson = "";
   stopRuleMacroSync = usePVStore.subscribe((state) => {
-    const { editorWidgets, runtimeBaseMacros, setRuleMacroOverrides } = useEditorStore.getState();
-    const overrides = collectGlobalMacroOverrides(editorWidgets, state.pvs, runtimeBaseMacros);
-    const json = JSON.stringify(overrides);
+    const { editorWidgets, preRuleMacros, setRuleMacros } = useEditorStore.getState();
+    const ruleMacros = collectRuleMacros(editorWidgets, state.pvs, preRuleMacros);
+    const json = JSON.stringify(ruleMacros);
     if (json === lastJson) return;
     lastJson = json;
-    setRuleMacroOverrides(overrides);
+    setRuleMacros(ruleMacros);
   });
 }
 
 /**
- * Switches between edit and runtime mode: runtime macro layers, edit-mode macro snapshot,
- * selection, WebSocket session and rule-macro sync.
+ * Switches between edit and runtime mode: runtime macro layers, selection, WebSocket session and
+ * rule-macro sync.
  */
 export function updateMode(mode: Mode) {
   if (!useSessionStore.getState().isDeveloper) mode = RUNTIME_MODE;
@@ -107,10 +107,8 @@ export function updateMode(mode: Mode) {
   stopRuleMacroSync?.();
   stopRuleMacroSync = null;
   if (mode === EDIT_MODE) {
-    editor.restoreEditModeMacros();
     stopSession();
   } else {
-    editor.snapshotEditModeMacros();
     editor.setSelectedWidgetIDs([]);
     startNewSession();
     startRuleMacroSync();
@@ -236,18 +234,20 @@ useEditorStore.subscribe((state, prev) => {
 });
 
 /**
- * Opens a display from the current one (navigation button): the button macros go on top of the
- * macros the current screen was opened with. A new tab opens the display's editor URL in runtime
- * mode.
+ * Opens a display from the current one (navigation button): the macros the current screen was
+ * opened with, overridden by those of the embeds around the button (`inheritedMacros`), then the
+ * button macros. A new tab opens the display's editor URL in runtime mode.
  */
 export function navigateToDisplay(
   displayPath: string,
   buttonMacros: Record<string, string>,
   target: NavigationTarget = "New tab",
+  inheritedMacros?: Record<string, string>,
 ) {
   const { selectedFile, setSelectedFile, reposTreeInfo } = useRepoStore.getState();
   if (!selectedFile) return;
-  const macros = composeForwardNavigationMacros(selectedFile.macros ?? {}, buttonMacros);
+  const forwardedMacros = { ...selectedFile.macros, ...inheritedMacros };
+  const macros = composeForwardNavigationMacros(forwardedMacros, buttonMacros);
   const file: SelectedPathInfo = {
     repo_id: selectedFile.repo_id,
     path: resolveRepoPath(displayPath, selectedFile.path),

@@ -18,12 +18,11 @@ import type { DOMRectLike, ExportedWidget, PropertyKey, Widget } from "@src/type
  */
 const _contentCache = new Map<string, Promise<ExportedWidget[]>>();
 
-/** Widgets whose `macros` table takes the macros of the display they are embedded in. */
-const INHERITS_MACRO_TABLE = new Set(["EmbeddedDisplay", "DisplayRepeater", "NavigationButton"]);
-
 /** Parsed, bounds-computed content ready to be scaled into a target box. */
 export interface DisplayContent {
   baseWidgets: Widget[];
+  /** Macro table of the display's grid, used as defaults of its embed macros */
+  gridMacros: Record<string, string>;
   natW: number;
   natH: number;
   minX: number;
@@ -147,26 +146,47 @@ export function macrosToKey(macros: Record<string, string>): string {
   return JSON.stringify(entries);
 }
 
-/** Macros of an embedded display: `all` to substitute in its widgets, `local` to pass on. */
-export interface MacroScope {
-  /** Global macros overridden by the local ones */
-  all: Record<string, string>;
-  /** The display's own macro table (with what it inherited from outer embeds), resolved */
-  local: Record<string, string>;
+/** Macros of an embedded display */
+export interface EmbedMacros {
+  /** Macros substituted in the embedded widgets: post-rule, inherited and local macros */
+  effective: Record<string, string>;
+  /** Inherited and local macros, resolved; set as the widgets' `inheritedMacros` */
+  inherited: Record<string, string>;
 }
 
 /**
- * Macro scope of an embedded display: the global macros, overridden by the local macro table
- * resolved against them. The globals are included so `$(NAME=default)` falls back to the default
- * only when NAME is defined in neither.
+ * Macros of an embedded display. The local macros are resolved against the post-rule macros and
+ * those inherited from the enclosing embeds, and override both. A `$(NAME=default)` takes its
+ * default only when NAME is defined in none of them.
  */
-export function resolveDisplayMacros(
-  displayMacros: Record<string, string> | undefined,
-  globalMacros: Record<string, string>,
-): MacroScope {
-  if (!displayMacros) return { all: globalMacros, local: {} };
-  const local = resolveMacroRecord(displayMacros, globalMacros);
-  return { all: { ...globalMacros, ...local }, local };
+export function resolveEmbedMacros(
+  localMacros: Record<string, string> | undefined,
+  postRuleMacros: Record<string, string>,
+  inheritedMacros: Record<string, string> = {},
+): EmbedMacros {
+  const outer = { ...postRuleMacros, ...inheritedMacros };
+  const local = resolveMacroRecord(localMacros ?? {}, outer);
+  return {
+    effective: { ...outer, ...local },
+    inherited: { ...inheritedMacros, ...local },
+  };
+}
+
+/**
+ * Add the grid macros of the embedded display as defaults: a macro already defined keeps its
+ * value. Grid macro values may reference each other and the embed macros.
+ */
+export function withGridDefaults(
+  macros: EmbedMacros,
+  gridMacros: Record<string, string>,
+): EmbedMacros {
+  const keys = Object.keys(gridMacros);
+  if (keys.length === 0) return macros;
+  const merged = { ...gridMacros, ...macros.effective };
+  const effective = { ...resolveMacroRecord(gridMacros, merged), ...macros.effective };
+  const inherited = { ...macros.inherited };
+  for (const key of keys) inherited[key] = effective[key];
+  return { effective, inherited };
 }
 
 /** Assign new UUIDs to avoid ID clashes when multiple instances of the same display exist. */
@@ -210,17 +230,21 @@ export async function fetchDisplayContent(
     .filter((widget): widget is Widget => widget !== null)
     .map(assignNewIds);
 
-  return { baseWidgets, ...computeNatBounds(exported) };
+  const grid = exported.find((w) => w.widgetName === "GridZone");
+  const gridMacros = (grid?.properties?.macros as Record<string, string> | undefined) ?? {};
+
+  return { baseWidgets, gridMacros, ...computeNatBounds(exported) };
 }
 
 /**
- * Scale previously fetched content (see `fetchDisplayContent`) into a target
- * box and substitute macro values.
+ * Scale previously fetched content (see `fetchDisplayContent`) into a target box, substitute the
+ * effective macros (with the display's grid macros as defaults) and set the widgets'
+ * `inheritedMacros`.
  */
 export function applyDisplayLayout(
   content: DisplayContent,
   box: TargetBox,
-  macros: MacroScope,
+  macros: EmbedMacros,
 ): Widget[] {
   const { baseWidgets, natW, natH, minX, minY } = content;
   const scale = natW > 0 && natH > 0 ? Math.min(box.width / natW, box.height / natH) : 1;
@@ -229,8 +253,18 @@ export function applyDisplayLayout(
   const offsetX = box.x + (box.width - natW * scale) / 2;
   const offsetY = box.y + (box.height - natH * scale) / 2;
 
-  const fresh = scaleWidgets(baseWidgets, scale, offsetX, offsetY, minX, minY);
-  return inheritDisplayMacros(substituteMacrosInWidgetTree(fresh, macros.all), macros);
+  const scaled = scaleWidgets(baseWidgets, scale, offsetX, offsetY, minX, minY);
+  const { effective, inherited } = withGridDefaults(macros, content.gridMacros);
+  const substituted = substituteMacrosInWidgetTree(scaled, effective);
+  return setInheritedMacros(substituted, inherited);
+}
+
+function setInheritedMacros(widgets: Widget[], inheritedMacros: Record<string, string>): Widget[] {
+  return widgets.map((w) => ({
+    ...w,
+    inheritedMacros,
+    children: w.children && setInheritedMacros(w.children, inheritedMacros),
+  }));
 }
 
 /**
@@ -277,44 +311,5 @@ export function keepEmbeddedChildren(widgets: Widget[], current: Map<string, Wid
       return children ? { ...w, children } : w;
     }
     return w.children ? { ...w, children: keepEmbeddedChildren(w.children, current) } : w;
-  });
-}
-
-/**
- * Pass the local macros of an embedded display on to the widgets that use their own macro table:
- * nested embedding widgets, which resolve their content with it, and navigation buttons, which
- * forward it to the display they open. The widget's own entries win. Only the local scope is
- * passed: the globals are already in scope of nested embeds, and forwarding them would override
- * the defaults of the opened display with those of the current one.
- */
-function inheritDisplayMacros(widgets: Widget[], macros: MacroScope): Widget[] {
-  const { all, local } = macros;
-  if (Object.keys(local).length === 0) return widgets;
-  return widgets.map((w) => {
-    const { macros: ownMacros, tabs, instances } = w.editableProperties;
-    let editableProperties = w.editableProperties;
-    if (ownMacros && INHERITS_MACRO_TABLE.has(w.widgetName)) {
-      // own values were already resolved against `all` by the macro substitution
-      editableProperties = {
-        ...editableProperties,
-        macros: { ...ownMacros, value: { ...local, ...ownMacros.value } },
-      };
-    }
-    if (w.widgetName === "NavigationTabs" && tabs) {
-      const value = tabs.value.map((tab) => ({
-        ...tab,
-        macros: { ...local, ...resolveMacroRecord(tab.macros, all) },
-      }));
-      editableProperties = { ...editableProperties, tabs: { ...tabs, value } };
-    }
-    if (w.widgetName === "DisplayRepeater" && instances) {
-      const value = instances.value.map((inst) => ({
-        macros: resolveMacroRecord(inst.macros, all),
-      }));
-      editableProperties = { ...editableProperties, instances: { ...instances, value } };
-    }
-    const children = w.children ? inheritDisplayMacros(w.children, macros) : undefined;
-    if (editableProperties === w.editableProperties && children === w.children) return w;
-    return { ...w, editableProperties, children };
   });
 }

@@ -57,7 +57,7 @@ const getGroupedProperties = (properties: WidgetProperties) => {
 
 const PropertiesTab: React.FC = () => {
   const editingWidgets = useEditorStore(useShallow((s) => s.editingWidgets));
-  const globalMacros = useEditorStore((s) => s.baseGlobalMacros);
+  const gridMacros = useEditorStore((s) => s.gridMacros);
   const { batchWidgetUpdate, batchUpdateWidgetRules } = useEditorStore.getState();
 
   const singleWidget = editingWidgets.length === 1;
@@ -157,7 +157,7 @@ const PropertiesTab: React.FC = () => {
         initialRules={primaryWidget.rules ?? []}
         onSave={handleSaveRules}
         onClose={() => setRulesDialogOpen(false)}
-        globalMacros={globalMacros}
+        gridMacros={gridMacros}
       />
     </>
   );

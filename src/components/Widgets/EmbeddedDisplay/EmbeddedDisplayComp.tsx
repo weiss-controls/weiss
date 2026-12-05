@@ -8,14 +8,14 @@ import { useEditorStore } from "@src/stores/editorStore";
 import {
   applyDisplayLayout,
   macrosToKey,
-  resolveDisplayMacros,
+  resolveEmbedMacros,
 } from "@components/Widgets/shared/embeddedContent";
 import { useEmbeddedContent } from "@components/Widgets/shared/useEmbeddedContent";
 import { Placeholder } from "@components/Widgets/shared/Placeholder";
 
 const EmbeddedDisplayComp: React.FC<WidgetUpdate> = ({ data }) => {
   const inEditMode = useUIStore((s) => s.inEditMode);
-  const globalMacros = useEditorStore((s) => s.globalMacros);
+  const postRuleMacros = useEditorStore((s) => s.postRuleMacros);
   const p = data.editableProperties;
 
   const displayMacros = p.macros?.value;
@@ -24,11 +24,12 @@ const EmbeddedDisplayComp: React.FC<WidgetUpdate> = ({ data }) => {
   const width = p.width?.value ?? 100;
   const height = p.height?.value ?? 70;
 
+  const inheritedMacros = data.inheritedMacros;
   const macros = useMemo(
-    () => resolveDisplayMacros(displayMacros, globalMacros),
-    [displayMacros, globalMacros],
+    () => resolveEmbedMacros(displayMacros, postRuleMacros, inheritedMacros),
+    [displayMacros, postRuleMacros, inheritedMacros],
   );
-  const layoutKey = `${x}|${y}|${width}|${height}|${macrosToKey(macros.all)}`;
+  const layoutKey = `${x}|${y}|${width}|${height}|${macrosToKey(macros.effective)}`;
 
   const resolvedPath = useEmbeddedContent(data.id, p.displayPath?.value, layoutKey, (content) =>
     applyDisplayLayout(content, { x, y, width, height }, macros),

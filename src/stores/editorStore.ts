@@ -46,11 +46,6 @@ const NO_MACROS: Macros = {};
 /** Internal widget clipboard; the system clipboard is not used */
 let clipboard: Widget[] = [];
 let copiedSelectionBounds: DOMRectLike = { x: 0, y: 0, width: 0, height: 0 };
-/**
- * GridZone macros when runtime mode was last entered (or the file loaded). Restored when
- * returning to edit mode, dropping rule-driven runtime overrides.
- */
-let editModeMacros: Macros = {};
 
 function pushHistory(stack: Widget[][], widgets: Widget[]): Widget[][] {
   const updated = [...stack, deepCloneWidgetList(widgets)];
@@ -61,8 +56,8 @@ function pushHistory(stack: Widget[][], widgets: Widget[]): Widget[][] {
 type DerivedState = Pick<
   EditorState,
   | "editorWidgets"
-  | "navMacroOverrides"
-  | "ruleMacroOverrides"
+  | "navigationMacros"
+  | "ruleMacros"
   | "widgetIdMap"
   | "allWidgetIDs"
   | "selectedWidgets"
@@ -70,9 +65,9 @@ type DerivedState = Pick<
   | "editingWidgets"
   | "gridSize"
   | "snapToGrid"
-  | "baseGlobalMacros"
-  | "runtimeBaseMacros"
-  | "globalMacros"
+  | "gridMacros"
+  | "preRuleMacros"
+  | "postRuleMacros"
   | "resolvedPVList"
 >;
 
@@ -90,10 +85,10 @@ interface EditorState {
   fileLoadedTrig: number;
   /** Exported content last loaded or saved; auto-save skips identical content. null after an import. */
   savedContent: string | null;
-  /** Navigation macros of the open screen (runtime only) */
-  navMacroOverrides: Macros;
-  /** Macros set by rules from live PV data (runtime only) */
-  ruleMacroOverrides: Macros;
+  /** Macros the open screen was opened with (runtime only) */
+  navigationMacros: Macros;
+  /** Macros set by `globalMacros` rules from live PV data (runtime only) */
+  ruleMacros: Macros;
 
   // Derived in commit(); never set directly
   /** All widgets by id, nested ones included, the grid excluded */
@@ -106,12 +101,12 @@ interface EditorState {
   editingWidgets: Widget[];
   gridSize: number;
   snapToGrid: boolean;
-  /** Grid macros (design time) */
-  baseGlobalMacros: Macros;
-  /** Grid macros plus navigation overrides, resolved against each other */
-  runtimeBaseMacros: Macros;
-  /** Runtime base macros plus rule overrides; used by widgets and PV resolution */
-  globalMacros: Macros;
+  /** Macro table of the grid */
+  gridMacros: Macros;
+  /** Grid and navigation macros, resolved against each other; rules are evaluated with these */
+  preRuleMacros: Macros;
+  /** Pre-rule macros overridden by the rule macros; used by widgets and PV resolution */
+  postRuleMacros: Macros;
   /** Resolved PV names to subscribe to */
   resolvedPVList: string[];
 
@@ -172,51 +167,42 @@ interface EditorState {
   handleResizeStop: (ref: HTMLElement, position: Position, w: Widget) => void;
   handleSelGroupDragStop: (dx: number, dy: number) => void;
   handleSelGroupResizeStop: (ref: HTMLElement, bounds: DOMRectLike, widgets: Widget[]) => void;
-  snapshotEditModeMacros: () => void;
-  restoreEditModeMacros: () => void;
-  setRuleMacroOverrides: (macros: Macros) => void;
-  /** Clears the rule macro overrides and sets the navigation macros (none by default). */
+  setRuleMacros: (macros: Macros) => void;
+  /** Clears the rule macros and sets the navigation macros (none by default). */
   resetRuntimeMacros: (navMacros?: Macros) => void;
 }
 
-type MacroOverrides = Pick<EditorState, "navMacroOverrides" | "ruleMacroOverrides">;
+type RuntimeMacroLayers = Pick<EditorState, "navigationMacros" | "ruleMacros">;
 /** State `commit` reads; the derived macros are missing on the first commit */
-type CommitPrev = MacroOverrides &
+type CommitPrev = RuntimeMacroLayers &
   Pick<EditorState, "selectedWidgetIDs"> &
-  Partial<Pick<EditorState, "baseGlobalMacros" | "runtimeBaseMacros" | "globalMacros">>;
+  Partial<Pick<EditorState, "gridMacros" | "preRuleMacros" | "postRuleMacros">>;
 
 /** Macro layers; a layer keeps its previous object when its inputs are unchanged. */
-function deriveMacros(widgets: Widget[], prev: CommitPrev, overrides: MacroOverrides) {
+function deriveMacros(widgets: Widget[], prev: CommitPrev, layers: RuntimeMacroLayers) {
   const grid = widgets.find((w) => w.id === GRID_ID);
-  const baseGlobalMacros = grid?.editableProperties.macros?.value ?? NO_MACROS;
-  const { navMacroOverrides: nav, ruleMacroOverrides: rule } = overrides;
+  const gridMacros = grid?.editableProperties.macros?.value ?? NO_MACROS;
+  const { navigationMacros, ruleMacros } = layers;
 
-  let runtimeBaseMacros = prev.runtimeBaseMacros;
+  let preRuleMacros = prev.preRuleMacros;
   if (
-    !runtimeBaseMacros ||
-    baseGlobalMacros !== prev.baseGlobalMacros ||
-    nav !== prev.navMacroOverrides
+    !preRuleMacros ||
+    gridMacros !== prev.gridMacros ||
+    navigationMacros !== prev.navigationMacros
   ) {
-    // Grid macro values may reference macros inherited from navigation
-    const merged = Object.keys(nav).length > 0 ? { ...baseGlobalMacros, ...nav } : baseGlobalMacros;
-    runtimeBaseMacros = resolveMacroRecord(merged, merged);
+    // Grid macro values may reference navigation macros
+    const merged =
+      Object.keys(navigationMacros).length > 0
+        ? { ...gridMacros, ...navigationMacros }
+        : gridMacros;
+    preRuleMacros = resolveMacroRecord(merged, merged);
   }
-  let globalMacros = prev.globalMacros;
-  if (
-    !globalMacros ||
-    runtimeBaseMacros !== prev.runtimeBaseMacros ||
-    rule !== prev.ruleMacroOverrides
-  ) {
-    globalMacros =
-      Object.keys(rule).length > 0 ? { ...runtimeBaseMacros, ...rule } : runtimeBaseMacros;
+  let postRuleMacros = prev.postRuleMacros;
+  if (!postRuleMacros || preRuleMacros !== prev.preRuleMacros || ruleMacros !== prev.ruleMacros) {
+    postRuleMacros =
+      Object.keys(ruleMacros).length > 0 ? { ...preRuleMacros, ...ruleMacros } : preRuleMacros;
   }
-  return {
-    navMacroOverrides: nav,
-    ruleMacroOverrides: rule,
-    baseGlobalMacros,
-    runtimeBaseMacros,
-    globalMacros,
-  };
+  return { navigationMacros, ruleMacros, gridMacros, preRuleMacros, postRuleMacros };
 }
 
 function deriveSelection(widgetIdMap: Map<string, Widget>, widgets: Widget[], ids: string[]) {
@@ -234,16 +220,16 @@ function deriveSelection(widgetIdMap: Map<string, Widget>, widgets: Widget[], id
 }
 
 /**
- * State derived from a new widget list and macro overrides: macros, stamped runtime PV names,
- * indices and selection. Every change of `editorWidgets` or of the overrides goes through it.
+ * State derived from a new widget list and runtime macro layers: macros, stamped runtime PV names,
+ * indices and selection. Every change of `editorWidgets` or of the macro layers goes through it.
  */
 function commit(
   widgets: Widget[],
   prev: CommitPrev,
-  overrides: MacroOverrides = prev,
+  layers: RuntimeMacroLayers = prev,
 ): DerivedState {
-  const macros = deriveMacros(widgets, prev, overrides);
-  const stamped = widgets.map((w) => stampRuntimePVs(w, macros.globalMacros));
+  const macros = deriveMacros(widgets, prev, layers);
+  const stamped = widgets.map((w) => stampRuntimePVs(w, macros.postRuleMacros));
   const editorWidgets = stamped.some((w, i) => w !== widgets[i]) ? stamped : widgets;
   const widgetIdMap = buildWidgetIdMap(editorWidgets);
   const gridProps = editorWidgets.find((w) => w.id === GRID_ID)?.editableProperties;
@@ -254,7 +240,7 @@ function commit(
     allWidgetIDs: editorWidgets.map((w) => w.id).filter((id) => id !== GRID_ID),
     gridSize: gridProps?.gridSize?.value ?? 1,
     snapToGrid: gridProps?.snapToGrid?.value ?? true,
-    resolvedPVList: collectResolvedPVs(editorWidgets, macros.globalMacros),
+    resolvedPVList: collectResolvedPVs(editorWidgets),
     ...deriveSelection(widgetIdMap, editorWidgets, prev.selectedWidgetIDs),
   };
 }
@@ -262,8 +248,8 @@ function commit(
 // GridZone imports GridZoneComp, which imports this store: this module has to be evaluated
 // first (main.tsx imports stores/actions, which reaches it, before App).
 const initialState = commit([createWidgetInstance(GridZone, GRID_ID)], {
-  navMacroOverrides: NO_MACROS,
-  ruleMacroOverrides: NO_MACROS,
+  navigationMacros: NO_MACROS,
+  ruleMacros: NO_MACROS,
   selectedWidgetIDs: [],
 });
 
@@ -324,12 +310,9 @@ export const useEditorStore = create<EditorState>()(() => ({
   handleResizeStop,
   handleSelGroupDragStop,
   handleSelGroupResizeStop,
-  snapshotEditModeMacros,
-  restoreEditModeMacros: () =>
-    get().updateWidgetProperties(GRID_ID, { macros: editModeMacros }, false),
-  setRuleMacroOverrides: (ruleMacroOverrides) => setMacroOverrides({ ruleMacroOverrides }),
-  resetRuntimeMacros: (navMacros = NO_MACROS) =>
-    setMacroOverrides({ navMacroOverrides: navMacros, ruleMacroOverrides: NO_MACROS }),
+  setRuleMacros: (ruleMacros) => setRuntimeMacros({ ruleMacros }),
+  resetRuntimeMacros: (navigationMacros = NO_MACROS) =>
+    setRuntimeMacros({ navigationMacros, ruleMacros: NO_MACROS }),
 }));
 
 // Actions below read and write the store through these; they run only after it is created.
@@ -343,10 +326,10 @@ function set(partial: Partial<EditorState>): void {
 
 // Internal helpers
 
-/** Re-derives macros and runtime PV names after a macro override change. */
-function setMacroOverrides(overrides: Partial<MacroOverrides>) {
+/** Re-derives macros and runtime PV names after a runtime macro layer change. */
+function setRuntimeMacros(layers: Partial<RuntimeMacroLayers>) {
   const s = get();
-  set(commit(s.editorWidgets, s, { ...s, ...overrides }));
+  set(commit(s.editorWidgets, s, { ...s, ...layers }));
 }
 
 function reorderWidgets(direction: "forward" | "backward" | "front" | "back") {
@@ -785,11 +768,9 @@ function loadWidgets(widgetsData: string | ExportedWidget[], navMacros: Macros =
 
     const imported = restoreWidgets(parsed, warnings);
 
-    editModeMacros = imported.find((w) => w.id === GRID_ID)?.editableProperties.macros?.value ?? {};
-
     const s = get();
     set({
-      ...commit(imported, { ...s, selectedWidgetIDs: [] }, { ...s, navMacroOverrides: navMacros }),
+      ...commit(imported, { ...s, selectedWidgetIDs: [] }, { ...s, navigationMacros: navMacros }),
       selectedWidgetIDs: [],
       savedContent: serializeWidgets(imported),
       fileLoadedTrig: s.fileLoadedTrig + 1,
@@ -876,8 +857,4 @@ function handleSelGroupResizeStop(ref: HTMLElement, bounds: DOMRectLike, widgets
     };
   }
   batchWidgetUpdate(updates);
-}
-
-function snapshotEditModeMacros() {
-  editModeMacros = get().getWidget(GRID_ID)?.editableProperties.macros?.value ?? {};
 }
