@@ -83,7 +83,14 @@ export function ChoiceButtonComp({ data }: WidgetUpdate) {
                 "&.Mui-disabled": { color: p.textColor?.value, opacity: 0.5 },
               }}
             >
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              <span
+                style={{
+                  maxHeight: "100%",
+                  overflow: "hidden",
+                  whiteSpace: "pre-wrap",
+                  overflowWrap: "anywhere",
+                }}
+              >
                 {choice}
               </span>
             </Button>

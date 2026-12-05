@@ -68,8 +68,10 @@ const TextUpdateComp: React.FC<WidgetUpdate> = ({ data }) => {
           style={{
             flex: 1,
             minWidth: 0,
+            maxHeight: "100%",
             overflow: "hidden",
-            whiteSpace: "nowrap",
+            whiteSpace: "pre-wrap",
+            overflowWrap: "anywhere",
             textAlign: (p.textHAlign?.value ??
               "left") as unknown as React.CSSProperties["textAlign"],
           }}

@@ -85,7 +85,16 @@ const BitIndicatorComp: React.FC<WidgetUpdate> = ({ data }) => {
     <AlarmBorder alarmData={pvData?.alarm} enable={p.alarmBorder?.value}>
       <div style={containerStyle} title={p.tooltip?.value ?? ""}>
         <div style={circleStyle}>
-          {<span style={{ whiteSpace: "nowrap" }}>{renderedText}</span>}
+          <span
+            style={{
+              whiteSpace: "pre-wrap",
+              overflowWrap: "anywhere",
+              maxHeight: "100%",
+              overflow: "hidden",
+            }}
+          >
+            {renderedText}
+          </span>
         </div>
       </div>
     </AlarmBorder>

@@ -59,8 +59,10 @@ export function CheckboxComp({ data }: WidgetUpdate) {
   const text = label && (
     <span
       style={{
-        flex: "0 0 auto",
+        flex: "0 1 auto",
+        minWidth: 0,
         maxWidth: "100%",
+        maxHeight: "100%",
         alignSelf: FLEX_ALIGN_MAP[vertical ? hAlign : vAlign],
         fontSize: p.fontSize?.value,
         fontFamily: p.fontFamily?.value,
@@ -70,9 +72,9 @@ export function CheckboxComp({ data }: WidgetUpdate) {
         color: p.textColor?.value,
         opacity: disabled ? 0.5 : 1,
         lineHeight: "normal",
-        whiteSpace: "nowrap",
         overflow: "hidden",
-        textOverflow: "ellipsis",
+        whiteSpace: "pre-wrap",
+        overflowWrap: "anywhere",
       }}
     >
       {label}

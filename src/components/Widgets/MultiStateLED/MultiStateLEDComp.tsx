@@ -138,7 +138,15 @@ const MultiStateLEDComp: React.FC<WidgetUpdate> = ({ data }) => {
         <div style={shapeBase}>
           {innerContent}
           <span
-            style={{ whiteSpace: "nowrap", position: "relative", zIndex: 1, paddingLeft: "5px" }}
+            style={{
+              whiteSpace: "pre-wrap",
+              overflowWrap: "anywhere",
+              position: "relative",
+              zIndex: 1,
+              paddingLeft: "5px",
+              maxHeight: "100%",
+              overflow: "hidden",
+            }}
           >
             {renderedText}
           </span>
