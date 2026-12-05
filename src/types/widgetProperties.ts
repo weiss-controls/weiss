@@ -129,6 +129,7 @@ export const PROPERTY_SCHEMAS = {
   keepAspectRatio: defineProp({ selType: "boolean", label: "Keep aspect ratio", value: true as boolean, category: "Style" }),
   // EmbeddedDisplay and NavigationButton
   displayPath:      defineProp({ selType: "repoFile", label: "Display path", value: "" as string, category: "General", options: [".opi.json"] }),
+  embedScaling:    defineProp({ selType: "boolean", label: "Scale content", value: true as boolean, category: "Layout", description: "Fit the embedded display into the widget. When off, it keeps its original size and is clipped by the widget." }),
   // NavigationTabs
   tabs:            defineProp({ selType: "tabList", label: "Tabs", value: [{ label: "Tab 1", displayPath: "", macros: {} }] as TabEntry[], category: "Layout" }),
   activeTabColor:   defineProp({ selType: "colorSel", label: "Active tab color", value: COLORS.midDarkBlue, category: "Style" }),

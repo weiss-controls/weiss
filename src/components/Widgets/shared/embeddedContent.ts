@@ -237,21 +237,22 @@ export async function fetchDisplayContent(
 }
 
 /**
- * Scale previously fetched content (see `fetchDisplayContent`) into a target box, substitute the
+ * Lay out previously fetched content (see `fetchDisplayContent`) in a target box, substitute the
  * effective macros (with the display's grid macros as defaults) and set the widgets'
- * `inheritedMacros`.
+ * `inheritedMacros`. With `fit`, the content is scaled into the box and centered; otherwise it
+ * keeps its size and starts at the top-left corner of the box.
  */
 export function applyDisplayLayout(
   content: DisplayContent,
   box: TargetBox,
   macros: EmbedMacros,
+  fit = true,
 ): Widget[] {
   const { baseWidgets, natW, natH, minX, minY } = content;
-  const scale = natW > 0 && natH > 0 ? Math.min(box.width / natW, box.height / natH) : 1;
+  const scale = fit && natW > 0 && natH > 0 ? Math.min(box.width / natW, box.height / natH) : 1;
 
-  // Center the scaled content within the target box.
-  const offsetX = box.x + (box.width - natW * scale) / 2;
-  const offsetY = box.y + (box.height - natH * scale) / 2;
+  const offsetX = fit ? box.x + (box.width - natW * scale) / 2 : box.x;
+  const offsetY = fit ? box.y + (box.height - natH * scale) / 2 : box.y;
 
   const scaled = scaleWidgets(baseWidgets, scale, offsetX, offsetY, minX, minY);
   const { effective, inherited } = withGridDefaults(macros, content.gridMacros);

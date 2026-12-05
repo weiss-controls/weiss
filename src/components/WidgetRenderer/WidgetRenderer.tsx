@@ -97,6 +97,21 @@ function renderWidgetContent(
   );
 }
 
+const CLIP_STYLE: React.CSSProperties = {
+  position: "absolute",
+  inset: 0,
+  overflow: "hidden",
+  pointerEvents: "none",
+};
+
+/**
+ * Clips the children to the widget box. The clip layer lets pointer events through to the widget
+ * itself; embedded children set their own `pointerEvents`.
+ */
+function wrapChildren(clip: boolean, children: React.ReactNode) {
+  return clip ? <div style={CLIP_STYLE}>{children}</div> : children;
+}
+
 // Children render through the memoized `WidgetItem`. In a named function expression passed to
 // memo(), the function's own name would refer to the unmemoized function.
 const WidgetItem = memo(WidgetItemBase);
@@ -139,6 +154,8 @@ function WidgetItemBase({
   const canResize = inEditMode && !isChild && !inSelectionGroup;
   const isGroup = !!w.children?.length;
   const childIsEmbedded = isEmbedded || isEmbeddingWidget(w.widgetName);
+  const clipChildren =
+    isEmbeddingWidget(w.widgetName) && w.editableProperties.embedScaling?.value === false;
 
   const handleMouseDownCapture = (e: React.MouseEvent) => {
     if (!inEditMode || isTextEditing || useUIStore.getState().isPanning) return;
@@ -170,7 +187,7 @@ function WidgetItemBase({
       size={{ width, height }}
       position={{ x, y }}
       className={widgetClass}
-      style={isEmbedded && inEditMode ? { pointerEvents: "none" } : undefined}
+      style={isEmbedded ? { pointerEvents: inEditMode ? "none" : "auto" } : undefined}
       onMouseDownCapture={handleMouseDownCapture}
       onDragStart={handleDragStart}
       onDrag={handleDragging}
@@ -183,17 +200,20 @@ function WidgetItemBase({
       {renderWidgetContent(
         w,
         postRuleMacros,
-        w.children?.map((child) => (
-          <WidgetItem
-            key={child.id}
-            id={child.id}
-            scale={scale}
-            parentX={w.editableProperties.x!.value}
-            parentY={w.editableProperties.y!.value}
-            isChild
-            isEmbedded={childIsEmbedded}
-          />
-        )),
+        wrapChildren(
+          clipChildren,
+          w.children?.map((child) => (
+            <WidgetItem
+              key={child.id}
+              id={child.id}
+              scale={scale}
+              parentX={w.editableProperties.x!.value}
+              parentY={w.editableProperties.y!.value}
+              isChild
+              isEmbedded={childIsEmbedded}
+            />
+          )),
+        ),
       )}
     </Rnd>
   );

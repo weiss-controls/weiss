@@ -35,6 +35,7 @@ const NavigationTabsComp: React.FC<WidgetUpdate> = ({ data }) => {
   const y = p.y?.value ?? 0;
   const width = p.width?.value ?? 100;
   const height = p.height?.value ?? 70;
+  const fit = p.embedScaling?.value ?? true;
 
   const backgroundColor = p.backgroundColor?.value;
   const activeTabColor = p.activeTabColor?.value ?? COLORS.midDarkBlue;
@@ -91,11 +92,11 @@ const NavigationTabsComp: React.FC<WidgetUpdate> = ({ data }) => {
     () => resolveEmbedMacros(activeEntry?.macros, postRuleMacros, inheritedMacros),
     [activeEntry?.macros, postRuleMacros, inheritedMacros],
   );
-  const layoutKey = `${contentBox.x}|${contentBox.y}|${contentBox.width}|${contentBox.height}|${macrosToKey(macros.effective)}`;
+  const layoutKey = `${contentBox.x}|${contentBox.y}|${contentBox.width}|${contentBox.height}|${fit}|${macrosToKey(macros.effective)}`;
 
   // Only the active tab's content is loaded, as `data.children`.
   useEmbeddedContent(data.id, activeEntry?.displayPath, layoutKey, (content) =>
-    applyDisplayLayout(content, contentBox, macros),
+    applyDisplayLayout(content, contentBox, macros, fit),
   );
 
   return (
