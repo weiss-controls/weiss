@@ -147,8 +147,8 @@ widgets keep the result in `inheritedMacros`, which nested embeds and navigation
   rendering the widget component.
 
   Image widgets (`AreaDetector`) render off the main thread: each runtime widget owns a web worker
-  that draws on an `OffscreenCanvas`, while zoom, pixel readout and the colorbar stay on the main
-  thread.
+  that decodes compressed frames and draws on an `OffscreenCanvas`, while zoom, pixel readout and
+  the colorbar stay on the main thread.
 
   Runtime rule semantics are property-oriented: each rule targets one property and contains ordered
   condition rulesets. If multiple rulesets match in the same rule, the last match wins; if multiple
@@ -279,7 +279,8 @@ array as a zero-copy typed array view over the received buffer (`NumericArray` i
 `src/types/epicsWS.ts`); consumers must use `isNumericArray()` from `src/utils/numericArray.ts`
 instead of `Array.isArray()`. NTNDArray updates add an `ndarray` header field (dimensions, frame
 `uniqueId`, codec and color mode); other arrays carry no shape. Compressed NTNDArray frames are
-forwarded as-is and not decoded by the client.
+forwarded as-is: the bridge sends the compressed bytes as a `uint8` array, and the `AreaDetector`
+worker decodes them.
 
 Each client has its own send queue. A client that cannot keep up receives fewer array frames rather
 than a backlog: a waiting array frame is replaced by the next one of the same PV. Scalar updates are

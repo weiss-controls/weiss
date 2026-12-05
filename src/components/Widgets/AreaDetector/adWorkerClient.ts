@@ -362,7 +362,7 @@ export class AdController {
     const accepted = {
       uniqueId: check.info.uniqueId,
       info: check.info,
-      value: check.pixels,
+      value: check.value,
       layout: check.layout,
       warning,
     };
@@ -398,10 +398,12 @@ export class AdController {
   private handleMessage(message: WorkerToMain) {
     if (this.disposed || message.resetCount !== this.resetCount) return;
     switch (message.type) {
-      case "displayed":
-        this.displayed = this.inFlight;
+      case "displayed": {
+        const { pixels, ...stats } = message;
+        const frame = this.inFlight;
+        this.displayed = frame && pixels ? { ...frame, value: pixels } : frame;
         this.updateReadout();
-        this.onStats(message);
+        this.onStats(stats);
         this.setStatus({
           kind: "image",
           color: message.kind === "mono" ? "mono" : "rgb",
@@ -409,6 +411,7 @@ export class AdController {
         });
         this.release();
         break;
+      }
       case "rendered":
         // A re-render of the frame on screen; delivery is not affected
         this.onStats(message);
