@@ -16,18 +16,18 @@ import { applyWidgetPVData } from "./widgetRenderUtils";
  * that this component re-renders only when:
  *   1. Its own PV data changes, or
  *   2. Its base widget object changes (widget config / grid-macro change), or
- *   3. globalMacros change (navigation or rule macros), or
+ *   3. postRuleMacros change (navigation or rule macros), or
  *   4. Its parent re-renders with new children (containers only).
  *
  * All other PV ticks in the system are invisible to this component.
  */
 const LiveWidget = memo(function WidgetRenderItem({
   w,
-  globalMacros,
+  postRuleMacros,
   children,
 }: {
   w: Widget;
-  globalMacros: Record<string, string>;
+  postRuleMacros: Record<string, string>;
   /** Rendered after the widget content */
   children?: ReactNode;
 }) {
@@ -49,8 +49,8 @@ const LiveWidget = memo(function WidgetRenderItem({
 
   // Inject pvData + runtime macros + rule overrides.
   const mergedWidget = useMemo(
-    () => applyWidgetPVData(w, relevantPvs, globalMacros),
-    [w, relevantPvs, globalMacros],
+    () => applyWidgetPVData(w, relevantPvs, postRuleMacros),
+    [w, relevantPvs, postRuleMacros],
   );
 
   if (mergedWidget.editableProperties.visible?.value === false) return null;

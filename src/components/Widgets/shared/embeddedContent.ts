@@ -21,7 +21,7 @@ const _contentCache = new Map<string, Promise<ExportedWidget[]>>();
 /** Parsed, bounds-computed content ready to be scaled into a target box. */
 export interface DisplayContent {
   baseWidgets: Widget[];
-  /** Macro table of the display's grid, the defaults of its macro scope */
+  /** Macro table of the display's grid, used as defaults of its embed macros */
   gridMacros: Record<string, string>;
   natW: number;
   natH: number;
@@ -147,43 +147,46 @@ export function macrosToKey(macros: Record<string, string>): string {
 }
 
 /** Macros of an embedded display */
-export interface EmbedScope {
-  /** Macros substituted in the embedded widgets: global, enclosing embeds and own table */
-  scopeMacros: Record<string, string>;
-  /** Tables of the enclosing embeds and the own table, resolved; set as the widgets' `embedMacros` */
-  embedMacros: Record<string, string>;
+export interface EmbedMacros {
+  /** Macros substituted in the embedded widgets: post-rule, inherited and local macros */
+  effective: Record<string, string>;
+  /** Inherited and local macros, resolved; set as the widgets' `inheritedMacros` */
+  inherited: Record<string, string>;
 }
 
 /**
- * Macro scope of an embedded display. The own table is resolved against the global macros and
- * those of the enclosing embeds (`outerEmbedMacros`), and overrides both. A `$(NAME=default)`
- * takes its default only when NAME is defined in none of them.
+ * Macros of an embedded display. The local macros are resolved against the post-rule macros and
+ * those inherited from the enclosing embeds, and override both. A `$(NAME=default)` takes its
+ * default only when NAME is defined in none of them.
  */
-export function resolveEmbedScope(
-  ownTable: Record<string, string> | undefined,
-  globalMacros: Record<string, string>,
-  outerEmbedMacros: Record<string, string> = {},
-): EmbedScope {
-  const outerMacros = { ...globalMacros, ...outerEmbedMacros };
-  const ownMacros = resolveMacroRecord(ownTable ?? {}, outerMacros);
+export function resolveEmbedMacros(
+  localMacros: Record<string, string> | undefined,
+  postRuleMacros: Record<string, string>,
+  inheritedMacros: Record<string, string> = {},
+): EmbedMacros {
+  const outer = { ...postRuleMacros, ...inheritedMacros };
+  const local = resolveMacroRecord(localMacros ?? {}, outer);
   return {
-    scopeMacros: { ...outerMacros, ...ownMacros },
-    embedMacros: { ...outerEmbedMacros, ...ownMacros },
+    effective: { ...outer, ...local },
+    inherited: { ...inheritedMacros, ...local },
   };
 }
 
 /**
- * Add the grid macros of the embedded display to its scope, as defaults: a macro defined by the
- * scope keeps its value. Grid macro values may reference each other and the scope.
+ * Add the grid macros of the embedded display as defaults: a macro already defined keeps its
+ * value. Grid macro values may reference each other and the embed macros.
  */
-export function withGridMacros(scope: EmbedScope, gridMacros: Record<string, string>): EmbedScope {
+export function withGridDefaults(
+  macros: EmbedMacros,
+  gridMacros: Record<string, string>,
+): EmbedMacros {
   const keys = Object.keys(gridMacros);
-  if (keys.length === 0) return scope;
-  const merged = { ...gridMacros, ...scope.scopeMacros };
-  const scopeMacros = { ...resolveMacroRecord(gridMacros, merged), ...scope.scopeMacros };
-  const embedMacros = { ...scope.embedMacros };
-  for (const key of keys) embedMacros[key] = scopeMacros[key];
-  return { scopeMacros, embedMacros };
+  if (keys.length === 0) return macros;
+  const merged = { ...gridMacros, ...macros.effective };
+  const effective = { ...resolveMacroRecord(gridMacros, merged), ...macros.effective };
+  const inherited = { ...macros.inherited };
+  for (const key of keys) inherited[key] = effective[key];
+  return { effective, inherited };
 }
 
 /** Assign new UUIDs to avoid ID clashes when multiple instances of the same display exist. */
@@ -235,12 +238,13 @@ export async function fetchDisplayContent(
 
 /**
  * Scale previously fetched content (see `fetchDisplayContent`) into a target box, substitute the
- * scope macros (with the display's grid macros as defaults) and set the widgets' `embedMacros`.
+ * effective macros (with the display's grid macros as defaults) and set the widgets'
+ * `inheritedMacros`.
  */
 export function applyDisplayLayout(
   content: DisplayContent,
   box: TargetBox,
-  scope: EmbedScope,
+  macros: EmbedMacros,
 ): Widget[] {
   const { baseWidgets, natW, natH, minX, minY } = content;
   const scale = natW > 0 && natH > 0 ? Math.min(box.width / natW, box.height / natH) : 1;
@@ -250,16 +254,16 @@ export function applyDisplayLayout(
   const offsetY = box.y + (box.height - natH * scale) / 2;
 
   const scaled = scaleWidgets(baseWidgets, scale, offsetX, offsetY, minX, minY);
-  const { scopeMacros, embedMacros } = withGridMacros(scope, content.gridMacros);
-  const substituted = substituteMacrosInWidgetTree(scaled, scopeMacros);
-  return setEmbedMacros(substituted, embedMacros);
+  const { effective, inherited } = withGridDefaults(macros, content.gridMacros);
+  const substituted = substituteMacrosInWidgetTree(scaled, effective);
+  return setInheritedMacros(substituted, inherited);
 }
 
-function setEmbedMacros(widgets: Widget[], embedMacros: Record<string, string>): Widget[] {
+function setInheritedMacros(widgets: Widget[], inheritedMacros: Record<string, string>): Widget[] {
   return widgets.map((w) => ({
     ...w,
-    embedMacros,
-    children: w.children && setEmbedMacros(w.children, embedMacros),
+    inheritedMacros,
+    children: w.children && setInheritedMacros(w.children, inheritedMacros),
   }));
 }
 

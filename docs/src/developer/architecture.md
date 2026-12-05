@@ -113,29 +113,20 @@ through one of the above.
 
 #### Macro resolution
 
-Macros are written `$(NAME)` or `$(NAME=default)` and resolved by `substituteMacroInStr`
-(`src/utils/macros.ts`). `editorStore` derives them in layers:
+Macros (`$(NAME)` or `$(NAME=default)`) are substituted by the helpers in `src/utils/macros.ts`.
+`editorStore` keeps them in three layers:
 
-- **`gridMacros`** - the macro table of the grid.
-- **`screenMacros`** - grid macros overridden by the navigation macros the screen was opened with
-  (runtime only), resolved against each other.
-- **`globalMacros`** - screen macros overridden by the values of `globalMacros` rules (runtime
-  only). `actions.ts` evaluates these rules on every PV update (`collectRuleMacros`); rules of
-  embedded widgets take part as widgets of the screen that embeds them.
+- `gridMacros`: the macro table of the grid.
+- `preRuleMacros`: grid macros plus the navigation macros the screen was opened with.
+- `postRuleMacros`: pre-rule macros plus the values of `globalMacros` rules, which `actions.ts`
+  evaluates on every PV update.
 
-On every change, `commit()` resolves the PV names of each widget against `globalMacros` into its
-runtime fields (`runtimePVName`, `runtimePVNames`, `runtimeAuxPVs`, `runtimeRulePVs`, where
-`$(pvname)` in rules is the widget's PV). The subscribed PV list and `LiveWidget` read only these
-fields. At render time, `LiveWidget` adds the PV macros of the widget (`$(pvname)`, `$(pvdesc)`,
-`$(pvunits)`, `$(pvvalue)`) and substitutes text properties and rule values.
+`commit()` resolves the PV names of every widget against `postRuleMacros`, and `LiveWidget` adds the
+PV macros (`$(pvname)`, `$(pvvalue)`, ...) at render time.
 
-Embedding widgets build the macro scope of their content with `resolveEmbedScope`: their own table
-(the `macros` property, the active tab or the repeater instance) resolved against the global macros
-and the tables of the embeds around them (`Widget.embedMacros`). The grid macros of the embedded
-display are added as defaults (`withGridMacros`): they apply only to names the scope does not
-define. The content is substituted with the whole scope, and its widgets get the embed tables and
-the grid macros as `embedMacros`. A navigation button forwards the navigation macros of the screen,
-its `embedMacros` and its own macros to the display it opens.
+Embedded displays (`embeddedContent.ts`) resolve their own macros against `postRuleMacros` and the
+macros of the embeds around them, with the grid macros of the embedded file as defaults. Their
+widgets keep the result in `inheritedMacros`, which nested embeds and navigation buttons pass on.
 
 #### Rendering layer
 

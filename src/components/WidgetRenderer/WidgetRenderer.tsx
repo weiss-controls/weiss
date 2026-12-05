@@ -77,12 +77,12 @@ function useGrids(scale: number) {
  */
 function renderWidgetContent(
   w: Widget,
-  globalMacros: Record<string, string> | undefined,
+  postRuleMacros: Record<string, string> | undefined,
   children: React.ReactNode,
 ) {
-  if (globalMacros) {
+  if (postRuleMacros) {
     return (
-      <LiveWidget w={w} globalMacros={globalMacros}>
+      <LiveWidget w={w} postRuleMacros={postRuleMacros}>
         {children}
       </LiveWidget>
     );
@@ -125,7 +125,7 @@ function WidgetItemBase({
   });
   const inEditMode = useUIStore((s) => s.inEditMode);
   const isTextEditing = useUIStore((s) => s.textEditingId === id);
-  const globalMacros = useEditorStore((s) => (inEditMode ? undefined : s.globalMacros));
+  const postRuleMacros = useEditorStore((s) => (inEditMode ? undefined : s.postRuleMacros));
   const { dragGrid, resizeGrid } = useGrids(scale);
 
   if (!w) return null;
@@ -182,7 +182,7 @@ function WidgetItemBase({
     >
       {renderWidgetContent(
         w,
-        globalMacros,
+        postRuleMacros,
         w.children?.map((child) => (
           <WidgetItem
             key={child.id}

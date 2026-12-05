@@ -133,13 +133,13 @@ export function buildPVMacros(
   return macros;
 }
 
-/** Macros seen by one widget: the global macros plus its PV macros ($(pvname), ...). */
+/** Macros seen by one widget: the given macros plus its PV macros ($(pvname), ...). */
 export function buildWidgetMacros(
-  globalMacros: Record<string, string>,
+  macros: Record<string, string>,
   pvName: string | undefined,
   pvData: PVData | undefined,
 ): Record<string, string> {
-  return { ...globalMacros, ...buildPVMacros(pvName, pvData) };
+  return { ...macros, ...buildPVMacros(pvName, pvData) };
 }
 
 /**
@@ -251,26 +251,26 @@ export function substituteMacrosInWidgetTree(
 
 /**
  * Evaluates the `globalMacros` rules of every widget in the tree (nested ones included) against
- * the current PV state and merges their values; later widgets win. Embedded widgets take part as
- * widgets of the screen that embeds them.
+ * the current PV state and the pre-rule macros, and merges their values; later widgets win.
+ * Embedded widgets take part as widgets of the screen that embeds them.
  */
 export function collectRuleMacros(
   widgets: Widget[],
   pvState: Record<string, PVData>,
-  screenMacros: Record<string, string>,
+  preRuleMacros: Record<string, string>,
 ): Record<string, string> {
   let ruleMacros: Record<string, string> = {};
   for (const w of flattenWidgetTree(widgets)) {
     if (!w.rules?.some((r) => r.targetProperty === "globalMacros")) continue;
     const pvName = w.runtimePVName;
     const widgetMacros = buildWidgetMacros(
-      screenMacros,
+      preRuleMacros,
       pvName,
       pvName ? pvState[pvName] : undefined,
     );
-    const { globalMacros } = evaluateRules(w.rules, pvState, widgetMacros);
-    if (globalMacros && typeof globalMacros === "object") {
-      ruleMacros = { ...ruleMacros, ...(globalMacros as Record<string, string>) };
+    const values = evaluateRules(w.rules, pvState, widgetMacros).globalMacros;
+    if (values && typeof values === "object") {
+      ruleMacros = { ...ruleMacros, ...(values as Record<string, string>) };
     }
   }
   return ruleMacros;

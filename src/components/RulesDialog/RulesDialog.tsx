@@ -57,7 +57,7 @@ interface RulesDialogProps {
   onSave: (rules: Rule[]) => void;
   onClose: () => void;
   /** Current GridZone macro key -> value map, used as base keys for globalMacros actions. */
-  globalMacros?: Record<string, string>;
+  gridMacros?: Record<string, string>;
 }
 
 const RulesDialog: React.FC<RulesDialogProps> = ({
@@ -66,7 +66,7 @@ const RulesDialog: React.FC<RulesDialogProps> = ({
   initialRules,
   onSave,
   onClose,
-  globalMacros,
+  gridMacros,
 }) => {
   const [rules, setRules] = useState<Rule[]>(() => initialRules);
   const [selectedIdx, setSelectedIdx] = useState<number>(0);
@@ -549,7 +549,7 @@ const RulesDialog: React.FC<RulesDialogProps> = ({
                                   value={ruleset.value}
                                   baseValue={
                                     selected.targetProperty === "globalMacros"
-                                      ? (globalMacros ?? {})
+                                      ? (gridMacros ?? {})
                                       : selected.targetProperty === "macros"
                                         ? (widgetProperties.macros?.value ?? {})
                                         : undefined

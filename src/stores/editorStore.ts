@@ -66,8 +66,8 @@ type DerivedState = Pick<
   | "gridSize"
   | "snapToGrid"
   | "gridMacros"
-  | "screenMacros"
-  | "globalMacros"
+  | "preRuleMacros"
+  | "postRuleMacros"
   | "resolvedPVList"
 >;
 
@@ -103,10 +103,10 @@ interface EditorState {
   snapToGrid: boolean;
   /** Macro table of the grid */
   gridMacros: Macros;
-  /** Grid and navigation macros, resolved against each other */
-  screenMacros: Macros;
-  /** Screen macros plus rule macros; used by widgets and PV resolution */
-  globalMacros: Macros;
+  /** Grid and navigation macros, resolved against each other; rules are evaluated with these */
+  preRuleMacros: Macros;
+  /** Pre-rule macros overridden by the rule macros; used by widgets and PV resolution */
+  postRuleMacros: Macros;
   /** Resolved PV names to subscribe to */
   resolvedPVList: string[];
 
@@ -176,7 +176,7 @@ type RuntimeMacroLayers = Pick<EditorState, "navigationMacros" | "ruleMacros">;
 /** State `commit` reads; the derived macros are missing on the first commit */
 type CommitPrev = RuntimeMacroLayers &
   Pick<EditorState, "selectedWidgetIDs"> &
-  Partial<Pick<EditorState, "gridMacros" | "screenMacros" | "globalMacros">>;
+  Partial<Pick<EditorState, "gridMacros" | "preRuleMacros" | "postRuleMacros">>;
 
 /** Macro layers; a layer keeps its previous object when its inputs are unchanged. */
 function deriveMacros(widgets: Widget[], prev: CommitPrev, layers: RuntimeMacroLayers) {
@@ -184,9 +184,9 @@ function deriveMacros(widgets: Widget[], prev: CommitPrev, layers: RuntimeMacroL
   const gridMacros = grid?.editableProperties.macros?.value ?? NO_MACROS;
   const { navigationMacros, ruleMacros } = layers;
 
-  let screenMacros = prev.screenMacros;
+  let preRuleMacros = prev.preRuleMacros;
   if (
-    !screenMacros ||
+    !preRuleMacros ||
     gridMacros !== prev.gridMacros ||
     navigationMacros !== prev.navigationMacros
   ) {
@@ -195,14 +195,14 @@ function deriveMacros(widgets: Widget[], prev: CommitPrev, layers: RuntimeMacroL
       Object.keys(navigationMacros).length > 0
         ? { ...gridMacros, ...navigationMacros }
         : gridMacros;
-    screenMacros = resolveMacroRecord(merged, merged);
+    preRuleMacros = resolveMacroRecord(merged, merged);
   }
-  let globalMacros = prev.globalMacros;
-  if (!globalMacros || screenMacros !== prev.screenMacros || ruleMacros !== prev.ruleMacros) {
-    globalMacros =
-      Object.keys(ruleMacros).length > 0 ? { ...screenMacros, ...ruleMacros } : screenMacros;
+  let postRuleMacros = prev.postRuleMacros;
+  if (!postRuleMacros || preRuleMacros !== prev.preRuleMacros || ruleMacros !== prev.ruleMacros) {
+    postRuleMacros =
+      Object.keys(ruleMacros).length > 0 ? { ...preRuleMacros, ...ruleMacros } : preRuleMacros;
   }
-  return { navigationMacros, ruleMacros, gridMacros, screenMacros, globalMacros };
+  return { navigationMacros, ruleMacros, gridMacros, preRuleMacros, postRuleMacros };
 }
 
 function deriveSelection(widgetIdMap: Map<string, Widget>, widgets: Widget[], ids: string[]) {
@@ -229,7 +229,7 @@ function commit(
   layers: RuntimeMacroLayers = prev,
 ): DerivedState {
   const macros = deriveMacros(widgets, prev, layers);
-  const stamped = widgets.map((w) => stampRuntimePVs(w, macros.globalMacros));
+  const stamped = widgets.map((w) => stampRuntimePVs(w, macros.postRuleMacros));
   const editorWidgets = stamped.some((w, i) => w !== widgets[i]) ? stamped : widgets;
   const widgetIdMap = buildWidgetIdMap(editorWidgets);
   const gridProps = editorWidgets.find((w) => w.id === GRID_ID)?.editableProperties;

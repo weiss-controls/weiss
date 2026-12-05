@@ -85,8 +85,8 @@ function scheduleAutoSave() {
 function startRuleMacroSync() {
   let lastJson = "";
   stopRuleMacroSync = usePVStore.subscribe((state) => {
-    const { editorWidgets, screenMacros, setRuleMacros } = useEditorStore.getState();
-    const ruleMacros = collectRuleMacros(editorWidgets, state.pvs, screenMacros);
+    const { editorWidgets, preRuleMacros, setRuleMacros } = useEditorStore.getState();
+    const ruleMacros = collectRuleMacros(editorWidgets, state.pvs, preRuleMacros);
     const json = JSON.stringify(ruleMacros);
     if (json === lastJson) return;
     lastJson = json;
@@ -235,19 +235,19 @@ useEditorStore.subscribe((state, prev) => {
 
 /**
  * Opens a display from the current one (navigation button): the macros the current screen was
- * opened with, overridden by those of the embeds around the button (`embedMacros`), then the button
- * macros. A new tab opens the display's editor URL in runtime mode.
+ * opened with, overridden by those of the embeds around the button (`inheritedMacros`), then the
+ * button macros. A new tab opens the display's editor URL in runtime mode.
  */
 export function navigateToDisplay(
   displayPath: string,
   buttonMacros: Record<string, string>,
   target: NavigationTarget = "New tab",
-  embedMacros?: Record<string, string>,
+  inheritedMacros?: Record<string, string>,
 ) {
   const { selectedFile, setSelectedFile, reposTreeInfo } = useRepoStore.getState();
   if (!selectedFile) return;
-  const inherited = { ...selectedFile.macros, ...embedMacros };
-  const macros = composeForwardNavigationMacros(inherited, buttonMacros);
+  const forwardedMacros = { ...selectedFile.macros, ...inheritedMacros };
+  const macros = composeForwardNavigationMacros(forwardedMacros, buttonMacros);
   const file: SelectedPathInfo = {
     repo_id: selectedFile.repo_id,
     path: resolveRepoPath(displayPath, selectedFile.path),

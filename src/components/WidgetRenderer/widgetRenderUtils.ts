@@ -70,13 +70,13 @@ function applyRuleOverrides(w: Widget, ruleOverrides: RuleOverrides): Widget {
 export function applyWidgetPVData(
   w: Widget,
   runtimeData: Record<string, PVData>,
-  globalMacros: Record<string, string>,
+  postRuleMacros: Record<string, string>,
 ): Widget {
   const initialPvName = w.runtimePVName;
   const pvNames = w.runtimePVNames;
 
   const initialPvData = initialPvName ? runtimeData[initialPvName] : undefined;
-  let widgetMacros = buildWidgetMacros(globalMacros, initialPvName, initialPvData);
+  let widgetMacros = buildWidgetMacros(postRuleMacros, initialPvName, initialPvData);
   const ruleOverrides = evalWidgetRules(w, runtimeData, widgetMacros);
 
   const effectivePvName = pickPvName(initialPvName, ruleOverrides);
@@ -85,7 +85,7 @@ export function applyWidgetPVData(
 
   // If a rule changed pvName, rebuild the PV macros from the effective PV.
   if (effectivePvName !== initialPvName) {
-    widgetMacros = buildWidgetMacros(globalMacros, effectivePvName, pvData);
+    widgetMacros = buildWidgetMacros(postRuleMacros, effectivePvName, pvData);
   }
 
   const withText = applyTextMacros(withPv, widgetMacros);

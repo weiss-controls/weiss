@@ -250,8 +250,8 @@ export interface WidgetDefinition {
  *   Set by editorStore; never serialized.
  * @property runtimeRulePVs Runtime-only: macro-resolved PV names the widget's rules read or switch
  *   to, `$(pvname)` included. Set by editorStore; never serialized.
- * @property embedMacros Runtime-only: resolved macro tables of the embeds that contain the widget
- *   (global macros excluded). Read by nested embedding widgets and navigation buttons.
+ * @property inheritedMacros Runtime-only: resolved macros of the embeds that contain the widget
+ *   (post-rule macros excluded). Read by nested embedding widgets and navigation buttons.
  *   Set by `applyDisplayLayout`; never serialized.
  * @property pvData Optional PV data, merged at render time only
  * @property multiPvData Optional multi-PV data, merged at render time only
@@ -266,7 +266,7 @@ export interface Widget {
   runtimePVNames?: string[];
   runtimeAuxPVs?: Record<string, string>;
   runtimeRulePVs?: string[];
-  embedMacros?: Record<string, string>;
+  inheritedMacros?: Record<string, string>;
   pvData?: PVData;
   multiPvData?: MultiPvData;
 }

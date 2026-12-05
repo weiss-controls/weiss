@@ -157,7 +157,7 @@ const PropertiesTab: React.FC = () => {
         initialRules={primaryWidget.rules ?? []}
         onSave={handleSaveRules}
         onClose={() => setRulesDialogOpen(false)}
-        globalMacros={gridMacros}
+        gridMacros={gridMacros}
       />
     </>
   );

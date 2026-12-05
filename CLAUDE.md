@@ -68,10 +68,11 @@ There are no automated tests. Run the checks above after changes; CI runs the sa
 - Widgets that load another `.opi.json` at render time (`EmbeddedDisplay`, `NavigationTabs`,
   `DisplayRepeater`) inject it as `data.children` through the `useEmbeddedContent` hook
   (`src/components/Widgets/shared/`). Add new ones to `EMBEDDING_WIDGETS` (`embeddingWidgets.ts`),
-  which the renderer, ungrouping, export and widget tree check. They build their macro scope with
-  `resolveEmbedScope(ownTable, globalMacros, data.embedMacros)` (`embeddedContent.ts`).
-- Macro layers in `editorStore`: `gridMacros` → `screenMacros` (+ navigation macros) →
-  `globalMacros` (+ `globalMacros` rule values). `commit()` resolves every PV name once into the
+  which the renderer, ungrouping, export and widget tree check. They build the macros of their
+  content with `resolveEmbedMacros(localMacros, postRuleMacros, data.inheritedMacros)`
+  (`embeddedContent.ts`).
+- Macro layers in `editorStore`: `gridMacros` → `preRuleMacros` (+ navigation macros) →
+  `postRuleMacros` (+ `globalMacros` rule values). `commit()` resolves every PV name once into the
   `runtime*` fields (`stampRuntimePVs`); subscriptions and `LiveWidget` read only those.
 - `src/services/APIClient/` is generated: never edit it by hand.
 - `src/utils/bob2json/` converts Phoebus `.bob` files (see its README). Widgets and properties
