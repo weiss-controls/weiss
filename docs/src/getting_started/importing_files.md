@@ -111,8 +111,9 @@ The current widget support is:
 
 Other conversion details:
 
-- Phoebus formula PVs (names starting with `=`, e.g. `=timestamp(...)`) are not supported and are
-  removed, with a warning.
+- Phoebus formula PVs (names starting with `=`) are imported as local constants. Plain values (`=1`,
+  `="text"`, `=[1, 2]`) behave as in Phoebus; other formulas (e.g. `=timestamp(...)`) are not
+  evaluated, and a warning is shown.
 - Local and simulated PVs (`loc://`, `sim://`) are kept but not supported, and a warning is shown.
 - `image` widgets keep their PV, colormap, colorbar visibility and intensity limits. Colormaps
   `MAGMA` and `JET` become `inferno` and `turbo`; other colormaps use the default. A fixed image

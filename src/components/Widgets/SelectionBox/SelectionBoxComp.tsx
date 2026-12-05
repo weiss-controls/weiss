@@ -25,8 +25,8 @@ const SelectionBoxComp: React.FC<WidgetUpdate> = ({ data }) => {
 
   const handleChange = (e: SelectChangeEvent<string>) => {
     const newIndex = parseInt(e.target.value);
-    if (!inEditMode && p.pvName?.value) {
-      writePVValue(p.pvName.value, newIndex);
+    if (!inEditMode && data.runtimePVName) {
+      writePVValue(data.runtimePVName, newIndex);
     }
   };
 
