@@ -13,12 +13,21 @@ const TextLabelComp: React.FC<WidgetUpdate> = ({ data }) => {
   const p = data.editableProperties;
 
   const [editing, setEditing] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const textRef = useRef<HTMLDivElement>(null);
 
+  // While editing, the browser owns the text node: React renders no children and the
+  // label is read back from the DOM on input.
   useEffect(() => {
-    if (!editing) return;
-    inputRef.current?.focus();
-    inputRef.current?.select();
+    const el = textRef.current;
+    if (!editing || !el) return;
+    el.textContent =
+      useEditorStore.getState().widgetIdMap.get(data.id)?.editableProperties.label?.value ?? "";
+    el.focus();
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
     const { setTextEditingId } = useUIStore.getState();
     setTextEditingId(data.id);
     return () => {
@@ -51,38 +60,47 @@ const TextLabelComp: React.FC<WidgetUpdate> = ({ data }) => {
         overflow: "hidden",
       }}
     >
-      <input
-        className="textLabelInput"
-        ref={inputRef}
+      <div
+        className="textLabelText"
+        ref={textRef}
         tabIndex={showEditableInput ? 0 : -1}
-        value={p.label?.value}
-        readOnly={!showEditableInput}
+        contentEditable={showEditableInput ? "plaintext-only" : false}
+        suppressContentEditableWarning
         onMouseDown={(e) => {
           if (!showEditableInput) e.preventDefault();
         }}
         onDoubleClick={() => {
           if (inEditMode) setEditing(true);
         }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === "Escape") {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
+        }}
         onBlur={() => setEditing(false)}
-        onChange={(e) => updateWidgetProperties(data.id, { label: e.target.value })}
+        onInput={(e) => updateWidgetProperties(data.id, { label: e.currentTarget.innerText })}
         style={{
+          whiteSpace: "pre-wrap",
+          overflowWrap: "anywhere",
           width: "100%",
-          height: "100%",
+          maxHeight: "100%",
+          overflow: "hidden",
           lineHeight: "normal",
           textAlign: (p.textHAlign?.value ?? "left") as CSSProperties["textAlign"],
           pointerEvents: inEditMode ? "auto" : "none",
+          cursor: showEditableInput ? "text" : undefined,
           fontSize: p.fontSize?.value,
           fontFamily: p.fontFamily?.value,
           fontWeight: p.fontBold?.value ? "bold" : "normal",
           fontStyle: p.fontItalic?.value ? "italic" : "normal",
           textDecoration: p.fontUnderlined?.value ? "underline" : "none",
           color: p.textColor?.value,
-          padding: 0,
           outline: "none",
-          backgroundColor: "transparent",
-          border: "none",
         }}
-      />
+      >
+        {showEditableInput ? null : p.label?.value}
+      </div>
     </div>
   );
 };
