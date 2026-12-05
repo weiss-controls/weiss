@@ -50,8 +50,11 @@ export interface FrameStats {
 }
 
 export type WorkerToMain =
-  /** The frame is on screen; the next frame may be sent */
-  | ({ type: "displayed"; resetCount: number } & FrameStats)
+  /**
+   * The frame is on screen; the next frame may be sent. `pixels`: the decoded pixels of a
+   * compressed frame, for the pixel readout
+   */
+  | ({ type: "displayed"; resetCount: number; pixels?: NumericArray } & FrameStats)
   /** The retained frame was re-rendered after a `params` message; delivery is not affected */
   | ({ type: "rendered"; resetCount: number } & FrameStats)
   /** The frame was refused; the canvas was cleared and the next frame may be sent */

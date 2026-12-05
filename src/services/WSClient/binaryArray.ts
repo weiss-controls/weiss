@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 WEISS Contributors
 
-import type { NumericArray, WSMessage } from "@src/types/epicsWS";
+import type { NumericArray, NumericDtype, WSMessage } from "@src/types/epicsWS";
 
 const types = {
   int8: [1, Int8Array],
@@ -18,7 +18,7 @@ const types = {
 
 const littleEndian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
 
-const bigEndianReaders: Record<keyof typeof types, (view: DataView, pos: number) => number> = {
+const bigEndianReaders: Record<NumericDtype, (view: DataView, pos: number) => number> = {
   int8: (v, p) => v.getInt8(p),
   uint8: (v, p) => v.getUint8(p),
   int16: (v, p) => v.getInt16(p, true),
@@ -30,6 +30,39 @@ const bigEndianReaders: Record<keyof typeof types, (view: DataView, pos: number)
   float32: (v, p) => v.getFloat32(p, true),
   float64: (v, p) => v.getFloat64(p, true),
 };
+
+/**
+ * Little-endian array data as a numeric array: a view over the buffer where possible. `offset`
+ * and `length` must be multiples of the element size. 64-bit integers become a Float64Array.
+ */
+export function bytesToNumericArray(
+  buffer: ArrayBuffer,
+  offset: number,
+  length: number,
+  dtype: NumericDtype,
+): NumericArray {
+  const [size, ArrayType] = types[dtype];
+  const count = length / size;
+  if (!littleEndian) {
+    const view = new DataView(buffer, offset, length);
+    const read = bigEndianReaders[dtype];
+    const value = new Float64Array(count);
+    for (let i = 0; i < count; i++) value[i] = read(view, i * size);
+    return value;
+  }
+  if (dtype === "int64" || dtype === "uint64") {
+    // No safe 64-bit integer view in JS; values beyond 2^53 lose precision
+    return Float64Array.from(
+      new (ArrayType as typeof BigInt64Array)(buffer, offset, count),
+      Number,
+    );
+  }
+  return new (ArrayType as Exclude<typeof ArrayType, typeof BigInt64Array | typeof BigUint64Array>)(
+    buffer,
+    offset,
+    count,
+  );
+}
 
 export function decodeBinaryUpdate(buffer: ArrayBuffer): WSMessage {
   if (buffer.byteLength < 4) throw new Error("Truncated binary update");
@@ -55,30 +88,12 @@ export function decodeBinaryUpdate(buffer: ArrayBuffer): WSMessage {
   }
 
   const dtype = header.dtype as keyof typeof types;
-  const [size, ArrayType] = types[dtype];
+  const [size] = types[dtype];
   const length = buffer.byteLength - offset;
   if (offset % size !== 0 || length === 0 || length % size !== 0) {
     throw new Error("Invalid binary update payload");
   }
-  const count = length / size;
-
-  let value: NumericArray;
-  if (!littleEndian) {
-    const view = new DataView(buffer, offset, length);
-    const read = bigEndianReaders[dtype];
-    value = new Float64Array(count);
-    for (let i = 0; i < count; i++) value[i] = read(view, i * size);
-  } else if (dtype === "int64" || dtype === "uint64") {
-    // No safe 64-bit integer view in JS; values beyond 2^53 lose precision
-    value = Float64Array.from(
-      new (ArrayType as typeof BigInt64Array)(buffer, offset, count),
-      Number,
-    );
-  } else {
-    value = new (
-      ArrayType as Exclude<typeof ArrayType, typeof BigInt64Array | typeof BigUint64Array>
-    )(buffer, offset, count);
-  }
+  const value = bytesToNumericArray(buffer, offset, length, dtype);
 
   const { dtype: unused, ...fields } = header;
   void unused;

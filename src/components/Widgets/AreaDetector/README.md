@@ -22,7 +22,8 @@ epicsWS ──► session.ts ──► imageStore ──► frameSource ──�
 - `frameSource.ts` turns both stores into one stream of events (`frame`, `notImage`, `waiting`,
   `disconnected`) for one PV, adding the waveform shape when waveform mode is configured.
 - `AdController` validates each frame, keeps at most one frame in flight and one pending, and copies
-  accepted frames to the worker, which renders them onto the widget's canvas.
+  accepted frames to the worker, which decodes compressed frames and renders them onto the widget's
+  canvas.
 
 ## Files
 
@@ -47,8 +48,10 @@ also run on the main thread:
 
 | File             | Contents                                                                                                                                                                                  |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ad.worker.ts`   | Worker shell: keeps the last frame and view, renders frames, redraws on `view`, re-renders on `params`.                                                                                   |
-| `imageLayout.ts` | Frame validation and pixel layout (`resolveLayout`), resource limits, `pixelValue`, and `waveformFrame` for plain waveforms.                                                              |
+| `ad.worker.ts`   | Worker shell: keeps the last frame and view, decodes and renders frames, redraws on `view`, re-renders on `params`.                                                                       |
+| `imageLayout.ts` | Frame validation and pixel layout (`resolveLayout`), codec header checks, resource limits, `pixelValue`, and `waveformFrame` for plain waveforms.                                         |
+| `codecs.ts`      | `decodeFrame`: decodes compressed frames (JPEG, zlib, Blosc, and the LZ4 codecs from `lz4.ts`) into pixels in the frame's layout. Imported by the worker only.                            |
+| `lz4.ts`         | LZ4 block, HDF5 LZ4 filter and bitshuffle/LZ4 decoders.                                                                                                                                   |
 | `intensity.ts`   | Limits (`computeLimits`), linear/log mapping of values to 256 levels.                                                                                                                     |
 | `colorMaps.ts`   | Colormaps (grayscale, viridis, inferno, turbo) and their 256-level tables.                                                                                                                |
 | `render.ts`      | `renderFrame`: values to RGBA pixels with the rendering parameters; Mono uses limits, scale and colormap; 8-bit RGB is shown as delivered, wider RGB types scaled over the frame's range. |
@@ -60,19 +63,38 @@ also run on the main thread:
   the worker; teardown terminates the worker and removes the canvas.
 - Frame messages (`frame`, `reset`, and the replies `displayed`, `rendered`, `rejected`, `error`)
   carry a `resetCount`, which goes up whenever the image is discarded; replies with an older count
-  are ignored.
+  are ignored. The worker drops a frame whose `resetCount` changed while it was being decoded.
+- `displayed` for a compressed frame carries the decoded pixels, which the controller keeps for the
+  pixel readout.
 - `view` (size, pixel ratio, orientation, zoom and pan) and `params` (colormap, limits, scale) carry
   no `resetCount`: the latest one applies and they never discard the image. They are sent at most
   once per animation frame, and before each frame.
 
 ## Image sources
 
-- **NTNDArray** (PVA): shape, color mode and codec come with each frame. Mono and RGB1/2/3;
-  compressed frames, Bayer and YUV are refused with a message.
+- **NTNDArray** (PVA): shape, color mode and codec come with each frame. Mono and RGB1/2/3; Bayer
+  and YUV are refused with a message.
 - **Plain waveform** (e.g. `<prefix>image1:ArrayData`, CA or PVA): used when the Size X and Size Y
   PV properties are set; Mono only. The optional Data type PV corrects signed/unsigned values and
   warns when the waveform type truncates the data. Shape and frames are not atomic: a mismatch right
   after a size change is skipped, a lasting one is refused.
+
+## Compressed frames
+
+`NDPluginCodec` frames arrive as compressed bytes (`ubyteValue`), with the original element type in
+`codec.parameters` (`codec.dtype`) and the decoded size in `uncompressedSize`. `resolveLayout`
+checks the header on both threads; the worker decodes the bytes and checks the decoded size.
+
+| Codec     | Decoder                                                                                                                                                         |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `jpeg`    | Browser (`createImageBitmap`, read back through an `OffscreenCanvas`). 8-bit only; the JPEG holds interleaved RGB, written back in the frame's RGB1/2/3 layout. |
+| `zlib`    | Browser (`DecompressionStream("deflate")`).                                                                                                                     |
+| `blosc`   | c-blosc WebAssembly from `numcodecs`, a separate chunk loaded with the first Blosc frame. The compressor and shuffle are read from the Blosc header.            |
+| `lz4`     | `lz4.ts`: one LZ4 block.                                                                                                                                        |
+| `lz4hdf5` | `lz4.ts`: HDF5 LZ4 filter format (big-endian sizes, blocks stored raw when they do not compress).                                                               |
+| `bslz4`   | `lz4.ts`: bitshuffle/LZ4 with the default block size and no header, as written by `bshuf_compress_lz4`.                                                         |
+
+A frame that fails to decode is refused (`decodeFailed`) and the next one is tried.
 
 ## Properties
 
@@ -95,8 +117,9 @@ Common layout and style properties apply as for other widgets.
 - Frames are structured-cloned to the worker, never transferred: the image store's buffer is shared.
   Pixel readout uses the frame the worker acknowledged as displayed.
 - Per-frame UI (readout, colorbar labels) is written to the DOM directly, not through React state.
-- `resolveLayout` validates codec, color mode, dimensions and payload length before any data is
-  treated as pixels; unsupported data is refused with a status and the image is cleared.
+- `resolveLayout` validates codec, color mode, dimensions and payload length (or, for compressed
+  frames, the decoded size) before any data is treated as pixels; unsupported data is refused with a
+  status and the image is cleared.
 - Hot loops over typed arrays use indexed `for` loops (about 5x faster than `for...of`), with a
   local oxlint exception.
 - Properties are prefixed (`imageRotation`, ...) because `PROPERTY_SCHEMAS` is shared by all

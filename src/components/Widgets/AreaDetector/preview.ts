@@ -66,7 +66,7 @@ export function getPreviewImage(colorMap: ColorMapName, scale: ScaleMode): Previ
 
   const image = new ImageData(WIDTH, HEIGHT);
   const rendered = renderFrame(
-    result.pixels,
+    result.value,
     result.layout,
     { colorMap, scale, limits: "auto" },
     image.data,

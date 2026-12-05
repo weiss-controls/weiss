@@ -9,8 +9,9 @@ import type {
   WorkerToMain,
 } from "../workerProtocol.ts";
 import type { NumericArray } from "@src/types/epicsWS";
+import { decodeFrame } from "./codecs.ts";
 import { drawView } from "./draw.ts";
-import { type ImageLayout, resolveLayout } from "./imageLayout.ts";
+import { type ImageLayout, type RejectCode, resolveLayout } from "./imageLayout.ts";
 import { DEFAULT_RENDER_PARAMS, type RenderParams, renderFrame } from "./render.ts";
 
 let resetCount = 0;
@@ -102,25 +103,47 @@ function handleView(message: ViewMessage) {
   present();
 }
 
-function handleFrame(message: Extract<MainToWorker, { type: "frame" }>) {
+function refuse(uniqueId: number, code: RejectCode, message: string) {
+  clear();
+  post({ type: "rejected", resetCount, uniqueId, code, message });
+}
+
+/** Compressed frames are decoded first; one discarded meanwhile (`resetCount` changed) is dropped */
+async function handleFrame(message: Extract<MainToWorker, { type: "frame" }>) {
   if (message.resetCount !== resetCount) return;
   const start = performance.now();
 
   const result = resolveLayout(message.value, message.info);
   if (!result.ok) {
-    clear();
-    post({
-      type: "rejected",
-      resetCount,
-      uniqueId: message.uniqueId,
-      code: result.code,
-      message: result.message,
-    });
+    refuse(message.uniqueId, result.code, result.message);
     return;
   }
 
-  frame = { uniqueId: message.uniqueId, layout: result.layout, pixels: result.pixels };
-  post({ type: "displayed", resetCount, ...render(start) });
+  const { layout, compression } = result;
+  let pixels = result.value;
+  if (compression) {
+    try {
+      pixels = await decodeFrame(pixels as Uint8Array, compression, layout);
+    } catch (error) {
+      if (message.resetCount !== resetCount) return;
+      const reason = error instanceof Error ? error.message : String(error);
+      refuse(
+        message.uniqueId,
+        "decodeFailed",
+        `Could not decode ${compression.codec} frame: ${reason}`,
+      );
+      return;
+    }
+    if (message.resetCount !== resetCount) return;
+  }
+
+  frame = { uniqueId: message.uniqueId, layout, pixels };
+  const stats = render(start);
+  post(
+    compression
+      ? { type: "displayed", resetCount, ...stats, pixels }
+      : { type: "displayed", resetCount, ...stats },
+  );
 }
 
 self.onmessage = (event: MessageEvent<MainToWorker>) => {
@@ -144,7 +167,7 @@ self.onmessage = (event: MessageEvent<MainToWorker>) => {
         clear();
         break;
       case "frame":
-        handleFrame(message);
+        handleFrame(message).catch(fail);
         break;
       case "dispose":
         self.close();
