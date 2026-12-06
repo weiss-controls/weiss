@@ -21,6 +21,9 @@ import Box from "@mui/material/Box";
 import ShowChartIcon from "@mui/icons-material/ShowChart";
 
 const MS_IN_MINUTE = 60000;
+const GRID_SIDE_MARGIN = 60;
+// Space between stacked Y axes
+const Y_AXIS_OFFSET = 70;
 
 interface ArchiverData {
   millis: number;
@@ -180,15 +183,33 @@ export default function Archiver() {
   }, [isRangeValid, pvNamesKey, timeRangeStart, timeRangeEnd]);
 
   const option = useMemo<ECOption>(() => {
-    const series: ECOption["series"] = (data ?? []).map((pv) => ({
+    const pvs = data ?? [];
+    const unitOf = (pv: ArchiverPv) => pv.meta.EGU || "No EGU";
+    const units = [...new Set(pvs.map(unitOf))];
+
+    const series: ECOption["series"] = pvs.map((pv) => ({
       data: pv.data.map((item) => [item.millis, item.val]),
       type: "line",
-      // The archiver stores a sample when the value changes: hold each value until the next one
+      yAxisIndex: units.indexOf(unitOf(pv)),
+      // hold each value until the next one
       step: "end",
       showSymbol: false,
       // Simplifies drawing only when there are more points than pixels; the data is not changed
       sampling: "lttb",
-      name: `${pv.meta.name} [${pv.meta.EGU ?? "No EGU"}]`,
+      name: `${pv.meta.name} [${unitOf(pv)}]`,
+    }));
+
+    const yAxis: ECOption["yAxis"] = units.map((unit, idx) => ({
+      type: "value",
+      name: unit,
+      position: "left",
+      offset: idx * Y_AXIS_OFFSET,
+      // Ticks follow the first axis, which alone draws the grid lines
+      alignTicks: idx > 0,
+      axisLine: { show: true, lineStyle: { color: COLORS.lightGray } },
+      nameTextStyle: { color: COLORS.lightGray },
+      axisLabel: { color: COLORS.lightGray },
+      splitLine: { show: idx === 0, lineStyle: { color: COLORS.gridLineColor } },
     }));
 
     return {
@@ -204,8 +225,8 @@ export default function Archiver() {
         right: 140, // space for the toolbox
       },
       grid: {
-        left: 60,
-        right: 60,
+        left: GRID_SIDE_MARGIN + Math.max(units.length - 1, 0) * Y_AXIS_OFFSET,
+        right: GRID_SIDE_MARGIN,
         top: 60,
         bottom: 80,
       },
@@ -223,13 +244,7 @@ export default function Archiver() {
         axisLabel: { color: COLORS.lightGray },
         splitLine: { show: false },
       },
-      yAxis: {
-        type: "value",
-        name: "Value",
-        nameTextStyle: { color: COLORS.lightGray },
-        axisLabel: { color: COLORS.lightGray },
-        splitLine: { lineStyle: { color: COLORS.gridLineColor } },
-      },
+      yAxis,
       series,
       dataZoom: [
         {
