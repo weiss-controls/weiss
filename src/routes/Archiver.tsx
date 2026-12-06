@@ -17,6 +17,8 @@ import PvSearchBox from "@src/components/PvSearchBox/PvSearchBox";
 import Skeleton from "@mui/material/Skeleton";
 import Checkbox from "@mui/material/Checkbox";
 import FormControlLabel from "@mui/material/FormControlLabel";
+import Box from "@mui/material/Box";
+import ShowChartIcon from "@mui/icons-material/ShowChart";
 
 const MS_IN_MINUTE = 60000;
 
@@ -259,12 +261,32 @@ export default function Archiver() {
             option={option}
           />
         ) : (
-          <Typography
-            variant="h2"
-            style={{ width: "100%", textAlign: "center", paddingTop: "1em" }}
+          <Box
+            sx={{
+              flex: "1 0 0",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              p: 4,
+            }}
           >
-            No valid PV provided
-          </Typography>
+            <Stack
+              spacing={1}
+              sx={{
+                alignItems: "center",
+                px: 8,
+                py: 6,
+                border: "2px dashed",
+                borderColor: "divider",
+                borderRadius: 2,
+                color: "text.secondary",
+              }}
+            >
+              <ShowChartIcon sx={{ fontSize: 64, opacity: 0.5 }} />
+              <Typography variant="h6">No data to display</Typography>
+              <Typography variant="body2">Select one or more PVs above</Typography>
+            </Stack>
+          </Box>
         )}
       </Stack>
     </div>
