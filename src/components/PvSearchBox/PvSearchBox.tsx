@@ -58,7 +58,8 @@ export default function PvSearchBox({ value, onChange }: PvSearchBoxProps) {
   return (
     <Autocomplete
       multiple
-      sx={{ width: 450 }}
+      limitTags={2}
+      sx={{ width: 600 }}
       value={value}
       inputValue={inputValue}
       options={options}
