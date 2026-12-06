@@ -35,6 +35,45 @@ interface ArchiverPv {
   data: ArchiverData[];
 }
 
+// datetime-local inputs use local time without a zone; the URL keeps UTC ISO strings
+const toLocalInput = (iso: string) => {
+  const date = new Date(iso);
+  return new Date(date.getTime() - date.getTimezoneOffset() * MS_IN_MINUTE)
+    .toISOString()
+    .slice(0, 19);
+};
+
+function PlotPlaceholder({ title, detail }: { title: string; detail: string }) {
+  return (
+    <Box
+      sx={{
+        flex: "1 0 0",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        p: 4,
+      }}
+    >
+      <Stack
+        spacing={1}
+        sx={{
+          alignItems: "center",
+          px: 8,
+          py: 6,
+          border: "2px dashed",
+          borderColor: "divider",
+          borderRadius: 2,
+          color: "text.secondary",
+        }}
+      >
+        <ShowChartIcon sx={{ fontSize: 64, opacity: 0.5 }} />
+        <Typography variant="h6">{title}</Typography>
+        <Typography variant="body2">{detail}</Typography>
+      </Stack>
+    </Box>
+  );
+}
+
 export default function Archiver() {
   const now = new Date();
   const defaultStart = new Date(now.getTime() - 5 * MS_IN_MINUTE).toISOString();
@@ -46,9 +85,13 @@ export default function Archiver() {
   });
   const [isLoading, setIsLoading] = useState(true);
   const [data, setData] = useState<ArchiverPv[] | null>(null);
+  const [failedPvs, setFailedPvs] = useState<string[]>([]);
 
   const timeRangeStart = searchParams.get("start") ?? defaultStart;
   const timeRangeEnd = searchParams.get("end") ?? now.toISOString();
+  const isRangeValid = Date.parse(timeRangeStart) < Date.parse(timeRangeEnd);
+  const pvNames = searchParams.getAll("pv");
+  const hasData = !!data?.some((pv) => pv.data.length > 0);
 
   const updatePvs = (_: unknown, newPvs: string[]) => {
     setSearchParams((sp) => {
@@ -85,38 +128,56 @@ export default function Archiver() {
     e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
     key: "start" | "end",
   ) => {
+    const time = new Date(e.target.value);
+    if (isNaN(time.getTime())) return;
+    setSelectedTimePreset("");
     setSearchParams((sp) => {
-      sp.set(key, e.target.value);
+      sp.set(key, time.toISOString());
       return sp;
     });
   };
 
+  const pvNamesKey = pvNames.join("\n");
   useEffect(() => {
+    if (!isRangeValid || !pvNamesKey) return;
+    let cancelled = false;
+
     const fetchData = async () => {
       setIsLoading(true);
-      const requests = searchParams.getAll("pv").flatMap(async (pvName) => {
+      const failed: string[] = [];
+      const requests = pvNamesKey.split("\n").map(async (pvName) => {
         // TODO: evaluate using optimisation options, for now we just fetch the raw data
-        const timeRange = `from=${timeRangeStart}&to=${timeRangeEnd}`;
-        const response = await fetch(
-          `${import.meta.env.VITE_EPICS_ARCHIVER_RETRIEVAL_URL}/data/getData.qw?pv=${pvName}&${timeRange}&fetchLatestMetadata=true`,
-        );
-
-        if (!response.ok) {
-          console.error(`Failed to fetch data for PV: ${pvName}`);
-          return null;
+        const query = new URLSearchParams({
+          pv: pvName,
+          from: timeRangeStart,
+          to: timeRangeEnd,
+          fetchLatestMetadata: "true",
+        });
+        try {
+          const response = await fetch(
+            `${import.meta.env.VITE_EPICS_ARCHIVER_RETRIEVAL_URL}/data/getData.qw?${query}`,
+          );
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          return (await response.json()) as ArchiverPv | ArchiverPv[];
+        } catch (err) {
+          console.error(`Failed to fetch data for PV: ${pvName}`, err);
+          failed.push(pvName);
+          return [];
         }
-
-        return (await response.json()) as ArchiverPv;
       });
 
-      const pvData = await Promise.all(requests);
-      const filteredPvData = pvData.flatMap((pv) => pv ?? []);
+      const pvData = (await Promise.all(requests)).flat();
+      if (cancelled) return;
+      setData(pvData);
+      setFailedPvs(failed);
       setIsLoading(false);
-      setData(filteredPvData);
     };
 
     void fetchData();
-  }, [searchParams, timeRangeStart, timeRangeEnd]);
+    return () => {
+      cancelled = true;
+    };
+  }, [isRangeValid, pvNamesKey, timeRangeStart, timeRangeEnd]);
 
   const option = useMemo<ECOption>(() => {
     const series: ECOption["series"] = (data ?? []).map((pv) => ({
@@ -207,8 +268,11 @@ export default function Archiver() {
               },
             }}
           >
-            <ToggleButton value="YTD">YTD</ToggleButton>
+            <ToggleButton value="0.5">30s</ToggleButton>
+            <ToggleButton value="1">1m</ToggleButton>
             <ToggleButton value="5">5m</ToggleButton>
+            <ToggleButton value="15">15m</ToggleButton>
+            <ToggleButton value="30">30m</ToggleButton>
             <ToggleButton value="60">1h</ToggleButton>
             <ToggleButton value="360">6h</ToggleButton>
             <ToggleButton value="1440">1d</ToggleButton>
@@ -216,78 +280,71 @@ export default function Archiver() {
             <ToggleButton value="20160">2w</ToggleButton>
             <ToggleButton value="43830">1M</ToggleButton>
             <ToggleButton value="262980">6M</ToggleButton>
+            <ToggleButton value="YTD">YTD</ToggleButton>
           </ToggleButtonGroup>
           <TextField
             label="Start"
             type="datetime-local"
             onChange={(e) => updateTimeRange(e, "start")}
+            error={!isRangeValid}
             slotProps={{
               htmlInput: {
                 style: { height: "56px", padding: "0 10px" },
                 step: 1,
-                max: now.toISOString().slice(0, 19),
+                max: toLocalInput(timeRangeEnd),
               },
               inputLabel: { shrink: true },
             }}
-            value={timeRangeStart.slice(0, 19)}
+            value={toLocalInput(timeRangeStart)}
           />
           <TextField
             label="End"
             type="datetime-local"
             onChange={(e) => updateTimeRange(e, "end")}
+            error={!isRangeValid}
             slotProps={{
               htmlInput: {
                 style: { height: "56px", padding: "0 10px" },
                 step: 1,
-                max: now.toISOString().slice(0, 19),
+                min: toLocalInput(timeRangeStart),
+                max: toLocalInput(now.toISOString()),
               },
               inputLabel: { shrink: true },
             }}
-            value={timeRangeEnd.slice(0, 19)}
+            value={toLocalInput(timeRangeEnd)}
           />
-          <PvSearchBox onChange={updatePvs} value={searchParams.getAll("pv")} />
+          <PvSearchBox onChange={updatePvs} value={pvNames} />
           {/* Disabled until we figure out how to actually use this properly... */}
           <FormControlLabel label="Optimise" disabled control={<Checkbox />} />
         </Stack>
-        {isLoading ? (
+        {pvNames.length === 0 ? (
+          <PlotPlaceholder title="No data to display" detail="Select one or more PVs above" />
+        ) : !isRangeValid ? (
+          <PlotPlaceholder
+            title="Invalid time range"
+            detail="The end time must be after the start time"
+          />
+        ) : isLoading ? (
           <Skeleton
             width="80%"
             height="100%"
             sx={{ alignSelf: "center", justifyContent: "start" }}
           />
-        ) : data && data.length > 0 ? (
+        ) : hasData ? (
           <ReactEChartsCore
             style={{ width: "100%", flex: "1 0 0" }}
             echarts={echarts}
             option={option}
           />
         ) : (
-          <Box
-            sx={{
-              flex: "1 0 0",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              p: 4,
-            }}
-          >
-            <Stack
-              spacing={1}
-              sx={{
-                alignItems: "center",
-                px: 8,
-                py: 6,
-                border: "2px dashed",
-                borderColor: "divider",
-                borderRadius: 2,
-                color: "text.secondary",
-              }}
-            >
-              <ShowChartIcon sx={{ fontSize: 64, opacity: 0.5 }} />
-              <Typography variant="h6">No data to display</Typography>
-              <Typography variant="body2">Select one or more PVs above</Typography>
-            </Stack>
-          </Box>
+          <PlotPlaceholder
+            title="No archived data"
+            detail={
+              failedPvs.length > 0
+                ? `Failed to load: ${failedPvs.join(", ")}`
+                : "The archiver returned no samples for the selected PVs in this time range"
+            }
+          />
         )}
       </Stack>
     </div>
