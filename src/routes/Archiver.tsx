@@ -124,7 +124,7 @@ export default function Archiver() {
       showSymbol: false,
       // Simplifies drawing only when there are more points than pixels; the data is not changed
       sampling: "lttb",
-      name: `${pv.meta.name} (${pv.meta.EGU ?? "No EGU"})`,
+      name: `${pv.meta.name} [${pv.meta.EGU ?? "No EGU"}]`,
     }));
 
     return {
@@ -134,6 +134,10 @@ export default function Archiver() {
       },
       legend: {
         show: true,
+        type: "scroll",
+        top: 10,
+        left: 80,
+        right: 140, // space for the toolbox
       },
       grid: {
         left: 60,
