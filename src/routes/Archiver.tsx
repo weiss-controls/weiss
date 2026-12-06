@@ -5,7 +5,7 @@ import ArchiverNavBar from "@components/ArchiverNavBar/ArchiverNavBar";
 import "../App.css";
 import ReactEChartsCore from "echarts-for-react/esm/core";
 import { echarts, type ECOption } from "@src/utils/eChartsMinified";
-import { useEffect, useState, type ChangeEvent } from "react";
+import { useEffect, useMemo, useState, type ChangeEvent } from "react";
 import { COLORS } from "@src/constants/constants";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
@@ -93,12 +93,10 @@ export default function Archiver() {
     const fetchData = async () => {
       setIsLoading(true);
       const requests = searchParams.getAll("pv").flatMap(async (pvName) => {
-        // Note that optimisation options are still to be expanded; I feel like all optimisation methods provided
-        // by EPICS Archiver are a bit unwieldy and produce bad data, but we need this option nonetheless
-        const optName = searchParams.get("optimise") === "true" ? `mean_60(${pvName})` : pvName;
+        // TODO: evaluate using optimisation options, for now we just fetch the raw data
         const timeRange = `from=${timeRangeStart}&to=${timeRangeEnd}`;
         const response = await fetch(
-          `${import.meta.env.VITE_EPICS_ARCHIVER_RETRIEVAL_URL}/data/getData.qw?pv=${optName}&${timeRange}&fetchLatestMetadata=true`,
+          `${import.meta.env.VITE_EPICS_ARCHIVER_RETRIEVAL_URL}/data/getData.qw?pv=${pvName}&${timeRange}&fetchLatestMetadata=true`,
         );
 
         if (!response.ok) {
@@ -118,44 +116,68 @@ export default function Archiver() {
     void fetchData();
   }, [searchParams, timeRangeStart, timeRangeEnd]);
 
-  const toggleOptimise = () => {
-    setSearchParams((sp) => {
-      const next = new URLSearchParams(sp);
-      const isOptimised = next.get("optimise") === "true";
-      next.set("optimise", String(!isOptimised));
-      return next;
-    });
-  };
+  const option = useMemo<ECOption>(() => {
+    const series: ECOption["series"] = (data ?? []).map((pv) => ({
+      data: pv.data.map((item) => [item.millis, item.val]),
+      type: "line",
+      smooth: false,
+      showSymbol: false,
+      // Simplifies drawing only when there are more points than pixels; the data is not changed
+      sampling: "lttb",
+      name: `${pv.meta.name} (${pv.meta.EGU ?? "No EGU"})`,
+    }));
 
-  const series: ECOption["series"] = data
-    ? data.map((pv) => ({
-        data: data ? pv.data.map((item) => [item.millis, item.val]) : [],
-        type: "line",
-        smooth: false,
-        showSymbol: false,
-        animation: false,
-        nameTextStyle: {
-          color: COLORS.lightGray,
-          fontSize: 12,
+    return {
+      tooltip: {
+        trigger: "axis",
+        axisPointer: { type: "cross" },
+      },
+      legend: {
+        show: true,
+      },
+      grid: {
+        left: 60,
+        right: 60,
+        top: 60,
+        bottom: 80,
+      },
+      toolbox: {
+        feature: {
+          restore: {},
+          saveAsImage: { name: `archiver_${timeRangeStart}_${timeRangeEnd}` },
+          dataZoom: { yAxisIndex: "none" },
         },
-        name: `${pv.meta.name} (${pv.meta.EGU ?? "No EGU"})`,
-      }))
-    : [];
-
-  const option: ECOption = {
-    xAxis: {
-      type: "time",
-      name: "Time",
-    },
-    legend: {
-      show: true,
-    },
-    yAxis: {
-      type: "value",
-      name: "Value",
-    },
-    series,
-  };
+      },
+      xAxis: {
+        type: "time",
+        name: "Time",
+        nameTextStyle: { color: COLORS.lightGray },
+        axisLabel: { color: COLORS.lightGray },
+        splitLine: { show: false },
+      },
+      yAxis: {
+        type: "value",
+        name: "Value",
+        nameTextStyle: { color: COLORS.lightGray },
+        axisLabel: { color: COLORS.lightGray },
+        splitLine: { lineStyle: { color: COLORS.gridLineColor } },
+      },
+      series,
+      dataZoom: [
+        {
+          realtime: true,
+          showDetail: true,
+          height: 25,
+          bottom: 20,
+        },
+        {
+          type: "inside",
+          realtime: true,
+        },
+      ],
+      animation: false,
+    };
+  }, [data, timeRangeStart, timeRangeEnd]);
 
   return (
     <div className="app">
@@ -217,10 +239,8 @@ export default function Archiver() {
             value={timeRangeEnd.slice(0, 19)}
           />
           <PvSearchBox onChange={updatePvs} value={searchParams.getAll("pv")} />
-          <FormControlLabel
-            label="Optimise"
-            control={<Checkbox onChange={toggleOptimise} value={searchParams.get("optimise")} />}
-          />
+          {/* Disabled until we figure out how to actually use this properly... */}
+          <FormControlLabel label="Optimise" disabled control={<Checkbox />} />
         </Stack>
         {isLoading ? (
           <Skeleton
@@ -228,7 +248,7 @@ export default function Archiver() {
             height="100%"
             sx={{ alignSelf: "center", justifyContent: "start" }}
           />
-        ) : series.length > 0 ? (
+        ) : data && data.length > 0 ? (
           <ReactEChartsCore
             style={{ width: "100%", flex: "1 0 0" }}
             echarts={echarts}
