@@ -122,7 +122,8 @@ export default function Archiver() {
     const series: ECOption["series"] = (data ?? []).map((pv) => ({
       data: pv.data.map((item) => [item.millis, item.val]),
       type: "line",
-      smooth: false,
+      // The archiver stores a sample when the value changes: hold each value until the next one
+      step: "end",
       showSymbol: false,
       // Simplifies drawing only when there are more points than pixels; the data is not changed
       sampling: "lttb",
