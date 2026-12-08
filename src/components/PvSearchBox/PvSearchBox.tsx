@@ -5,13 +5,15 @@ import { useState, useEffect } from "react";
 import TextField from "@mui/material/TextField";
 import Autocomplete from "@mui/material/Autocomplete";
 import CircularProgress from "@mui/material/CircularProgress";
+import type { SxProps, Theme } from "@mui/material/styles";
 
 export interface PvSearchBoxProps {
   value: string[];
   onChange: (_: unknown, pvs: string[]) => void;
+  sx?: SxProps<Theme>;
 }
 
-export default function PvSearchBox({ value, onChange }: PvSearchBoxProps) {
+export default function PvSearchBox({ value, onChange, sx }: PvSearchBoxProps) {
   const [options, setOptions] = useState<string[]>([]);
   const [inputValue, setInputValue] = useState("");
   const [loading, setLoading] = useState(false);
@@ -59,7 +61,7 @@ export default function PvSearchBox({ value, onChange }: PvSearchBoxProps) {
     <Autocomplete
       multiple
       limitTags={2}
-      sx={{ width: 600 }}
+      sx={sx}
       value={value}
       inputValue={inputValue}
       options={options}
