@@ -31,7 +31,13 @@ const LIVE_INTERVAL_MS = 2000;
 // Each live query starts this much before the end of the previous one; repeated samples are dropped
 // This ensures that no data is missed between consecutive live queries.
 const LIVE_OVERLAP_MS = 1000;
-const FIELD_HEIGHT = "56px";
+// Square outline of the MUI SettingsOverscan icon: ECharts fits the path's bounding box into
+// the toolbox item size, so a square path matches the size of the built-in icons
+const AUTOSCALE_ICON = "path://M1 1h22v22H1zM12 5l-3 3h6zM12 19l-3-3h6zM5 12l3-3v6zM19 12l-3-3v6z";
+// Control heights follow the viewport height, within these bounds
+const FIELD_HEIGHT = "clamp(40px, 6vh, 50px)";
+// Height of the fixed ArchiverNavBar
+const NAV_BAR_HEIGHT = "56px";
 
 interface ArchiverData {
   millis: number;
@@ -128,26 +134,28 @@ function PlotPlaceholder({ title, detail }: { title: string; detail: string }) {
   return (
     <Box
       sx={{
-        flex: "1 0 0",
+        flex: "1 1 0",
+        minHeight: 0,
+        overflow: "hidden",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        p: 4,
+        p: "2vh",
       }}
     >
       <Stack
         spacing={1}
         sx={{
           alignItems: "center",
-          px: 8,
-          py: 6,
+          px: "4vw",
+          py: "4vh",
           border: "2px dashed",
           borderColor: "divider",
           borderRadius: 2,
           color: "text.secondary",
         }}
       >
-        <ShowChartIcon sx={{ fontSize: 64, opacity: 0.5 }} />
+        <ShowChartIcon sx={{ fontSize: "clamp(32px, 8vh, 64px)", opacity: 0.5 }} />
         <Typography variant="h6">{title}</Typography>
         <Typography variant="body2">{detail}</Typography>
       </Stack>
@@ -166,6 +174,7 @@ export default function Archiver() {
   });
   const [isLoading, setIsLoading] = useState(true);
   const [isLive, setIsLive] = useState(false);
+  const [isAutoscale, setIsAutoscale] = useState(true);
   const [data, setData] = useState<PlotPv[] | null>(null);
   const [failedPvs, setFailedPvs] = useState<string[]>([]);
   const loadedRange = useRef<LoadedRange | null>(null);
@@ -291,7 +300,6 @@ export default function Archiver() {
     const pvs = data ?? [];
     const units = [...new Set(pvs.map((pv) => pv.unit))];
     const yAxisIndices = units.map((_, idx) => idx);
-
     const series: ECOption["series"] = pvs.map((pv) => ({
       data: pv.points,
       type: "line",
@@ -307,6 +315,8 @@ export default function Archiver() {
     const yAxis: ECOption["yAxis"] = units.map((unit, idx) => ({
       type: "value",
       name: unit,
+      // Fits the range to the data; without it the axis always includes zero
+      scale: isAutoscale,
       position: "left",
       offset: idx * Y_AXIS_OFFSET,
       // Ticks follow the first axis, which alone draws the grid lines
@@ -327,7 +337,7 @@ export default function Archiver() {
         type: "scroll",
         top: 10,
         left: 80,
-        right: 140, // space for the toolbox
+        right: 170, // space for the toolbox
       },
       grid: {
         left: GRID_SIDE_MARGIN + Math.max(units.length - 1, 0) * Y_AXIS_OFFSET,
@@ -337,9 +347,22 @@ export default function Archiver() {
       },
       toolbox: {
         feature: {
+          // Custom toolbox features must be named "my*"
+          myAutoscale: {
+            show: true,
+            title: isAutoscale ? "Autoscale: on" : "Autoscale: off",
+            icon: AUTOSCALE_ICON,
+            iconStyle: { borderColor: isAutoscale ? COLORS.highlighted : COLORS.midGray },
+            onclick: () => setIsAutoscale((autoscale) => !autoscale),
+          },
           restore: {},
+          dataView: {
+            show: true,
+            readOnly: true,
+          },
           saveAsImage: { name: `archiver_${timeRangeStart}_${timeRangeEnd}` },
-          dataZoom: {},
+          // Y zoom is only offered with autoscale off
+          dataZoom: { yAxisIndex: isAutoscale ? "none" : undefined },
         },
       },
       xAxis: {
@@ -351,31 +374,43 @@ export default function Archiver() {
       },
       yAxis,
       series,
-      // Y zooms do not filter samples out, which would break the lines at the zoom edges
+      // Ids keep the zoom state of the X zooms when the Y zooms are added or removed
       dataZoom: [
         {
+          id: "xSlider",
           type: "slider",
           xAxisIndex: 0,
           showDetail: true,
           height: 25,
           bottom: 20,
         },
-        {
-          type: "slider",
-          yAxisIndex: yAxisIndices,
-          filterMode: "none",
-          showDetail: false,
-          width: 20,
-          right: 20,
-          top: GRID_TOP,
-          bottom: GRID_BOTTOM,
-        },
-        { type: "inside", xAxisIndex: 0 },
-        { type: "inside", yAxisIndex: yAxisIndices, filterMode: "none" },
+        { id: "xInside", type: "inside", xAxisIndex: 0 },
+        // Y zooms do not filter samples out, which would break the lines at the zoom edges
+        ...(isAutoscale
+          ? []
+          : [
+              {
+                id: "ySlider",
+                type: "slider" as const,
+                yAxisIndex: yAxisIndices,
+                filterMode: "none" as const,
+                showDetail: false,
+                width: 20,
+                right: 20,
+                top: GRID_TOP,
+                bottom: GRID_BOTTOM,
+              },
+              {
+                id: "yInside",
+                type: "inside" as const,
+                yAxisIndex: yAxisIndices,
+                filterMode: "none" as const,
+              },
+            ]),
       ],
       animation: false,
     };
-  }, [data, timeRangeStart, timeRangeEnd]);
+  }, [data, isAutoscale, timeRangeStart, timeRangeEnd]);
 
   return (
     <div className="app">
@@ -383,7 +418,16 @@ export default function Archiver() {
         <ArchiverNavBar />
       </div>
 
-      <Stack direction="column" style={{ marginTop: "90px", height: "100%" }}>
+      <Stack
+        direction="column"
+        sx={{
+          flex: "1 1 0",
+          minHeight: 0,
+          overflow: "hidden",
+          pt: `calc(${NAV_BAR_HEIGHT} + 4vh)`,
+          gap: "1vh",
+        }}
+      >
         <Stack
           direction="row"
           useFlexGap
@@ -429,6 +473,19 @@ export default function Archiver() {
             <ToggleButton value="262980">6M</ToggleButton>
             <ToggleButton value="YTD">YTD</ToggleButton>
           </ToggleButtonGroup>
+          <ToggleButton
+            value="live"
+            selected={isLive}
+            onChange={() => setIsLive((live) => !live)}
+            size="small"
+            sx={{ height: FIELD_HEIGHT, px: 2, gap: 1, textTransform: "none" }}
+          >
+            <FiberManualRecordIcon
+              fontSize="small"
+              sx={{ color: isLive ? "error.main" : "text.disabled" }}
+            />
+            Live
+          </ToggleButton>
           <TextField
             label="Start"
             type="datetime-local"
@@ -463,20 +520,15 @@ export default function Archiver() {
             }}
             value={toLocalInput(timeRangeEnd)}
           />
-          <PvSearchBox onChange={updatePvs} value={pvNames} sx={{ flex: "4 1 0", minWidth: 280 }} />
-          <ToggleButton
-            value="live"
-            selected={isLive}
-            onChange={() => setIsLive((live) => !live)}
-            size="small"
-            sx={{ height: FIELD_HEIGHT, px: 2, gap: 1, textTransform: "none" }}
-          >
-            <FiberManualRecordIcon
-              fontSize="small"
-              sx={{ color: isLive ? "error.main" : "text.disabled" }}
-            />
-            Live
-          </ToggleButton>
+          <PvSearchBox
+            onChange={updatePvs}
+            value={pvNames}
+            sx={{
+              flex: "4 1 0",
+              minWidth: 210,
+              "& .MuiOutlinedInput-root": { minHeight: FIELD_HEIGHT, py: 0 },
+            }}
+          />
           {/* Disabled until we figure out how to actually use this properly... */}
           <FormControlLabel label="Optimise" disabled control={<Checkbox />} />
         </Stack>
@@ -489,15 +541,17 @@ export default function Archiver() {
           />
         ) : isLoading ? (
           <Skeleton
+            variant="rounded"
             width="80%"
-            height="100%"
-            sx={{ alignSelf: "center", justifyContent: "start" }}
+            sx={{ flex: "1 1 0", minHeight: 0, height: "auto", alignSelf: "center", mb: "2vh" }}
           />
         ) : hasData ? (
           <ReactEChartsCore
-            style={{ width: "100%", flex: "1 0 0" }}
+            style={{ width: "100%", flex: "1 1 0", minHeight: 0 }}
             echarts={echarts}
             option={option}
+            // Removes the Y zooms from the chart when autoscale is turned on
+            replaceMerge={["dataZoom"]}
           />
         ) : (
           <PlotPlaceholder

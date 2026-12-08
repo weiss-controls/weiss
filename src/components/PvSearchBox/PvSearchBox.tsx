@@ -84,6 +84,7 @@ export default function PvSearchBox({ value, onChange, sx }: PvSearchBoxProps) {
           variant="outlined"
           slotProps={{
             ...params.slotProps,
+            inputLabel: { ...params.slotProps.inputLabel, shrink: true },
             input: {
               ...params.slotProps.input,
               endAdornment: loading ? <CircularProgress color="inherit" size={20} /> : null,
