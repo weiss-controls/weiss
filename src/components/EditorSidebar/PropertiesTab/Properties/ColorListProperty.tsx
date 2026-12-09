@@ -5,9 +5,9 @@ import React, { useState, useEffect } from "react";
 import { Box, Typography, ListItem, Popover, IconButton } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import RemoveIcon from "@mui/icons-material/Remove";
-import { Sketch } from "@uiw/react-color";
 import type { PropertyKey, PropertyValue } from "@src/types/widgets";
 import { COLORS } from "@src/constants/constants";
+import ColorPicker from "@components/ColorPicker/ColorPicker";
 
 interface ColorSelListPropertyProps {
   propName: PropertyKey;
@@ -123,15 +123,7 @@ const ColorSelListProperty: React.FC<ColorSelListPropertyProps> = ({
         }}
       >
         {activeIndex !== null && (
-          <Sketch
-            color={colors[activeIndex]}
-            presetColors={Object.values(COLORS)}
-            onChange={(color) => {
-              const { r, g, b, a } = color.rgba;
-              const rgbaString = `rgba(${r}, ${g}, ${b}, ${a})`;
-              handleColorChange(rgbaString);
-            }}
-          />
+          <ColorPicker color={colors[activeIndex]} onChange={handleColorChange} />
         )}
       </Popover>
     </>

@@ -3,8 +3,8 @@
 
 import React, { useState } from "react";
 import { Box, Popover } from "@mui/material";
-import { Sketch } from "@uiw/react-color";
 import { COLORS } from "@src/constants/constants";
+import ColorPicker from "@components/ColorPicker/ColorPicker";
 
 export interface ColorSwatchProps {
   value: string;
@@ -40,15 +40,7 @@ const ColorSwatch: React.FC<ColorSwatchProps> = ({ value, onChange }) => {
         onClose={handleClose}
         anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
       >
-        <Sketch
-          color={local}
-          presetColors={Object.values(COLORS)}
-          onChange={(c) => {
-            const { r, g, b, a } = c.rgba;
-            const s = `rgba(${r}, ${g}, ${b}, ${a})`;
-            setLocal(s);
-          }}
-        />
+        <ColorPicker color={local} onChange={setLocal} />
       </Popover>
     </>
   );

@@ -3,10 +3,10 @@
 
 import React, { useState, useEffect } from "react";
 import { Box, Typography, ListItem, Popover, IconButton } from "@mui/material";
-import { Sketch } from "@uiw/react-color";
 import { FormatColorText } from "@mui/icons-material";
 import type { PropertyKey, PropertyValue } from "@src/types/widgets";
 import { COLORS } from "@src/constants/constants";
+import ColorPicker from "@components/ColorPicker/ColorPicker";
 
 interface ColorPropertyProps {
   propName: PropertyKey;
@@ -89,14 +89,11 @@ const ColorProperty: React.FC<ColorPropertyProps> = ({ propName, label, value, o
           horizontal: "left",
         }}
       >
-        <Sketch
+        <ColorPicker
           color={localVal}
-          presetColors={Object.values(COLORS)}
           onChange={(color) => {
-            const { r, g, b, a } = color.rgba;
-            const rgbaString = `rgba(${r}, ${g}, ${b}, ${a})`;
-            setLocalVal(rgbaString);
-            onChange(propName, rgbaString);
+            setLocalVal(color);
+            onChange(propName, color);
           }}
         />
       </Popover>

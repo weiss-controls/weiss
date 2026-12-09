@@ -5,9 +5,9 @@ import React, { useState } from "react";
 import { Box, Typography, ListItem, Popover, IconButton, TextField } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import RemoveIcon from "@mui/icons-material/Remove";
-import { Sketch } from "@uiw/react-color";
 import type { PropertyKey, PropertyValue, StateEntry } from "@src/types/widgets";
 import { COLORS } from "@src/constants/constants";
+import ColorPicker from "@components/ColorPicker/ColorPicker";
 import useCommitOnUnmount from "./propUtils/useCommitOnUnmount";
 
 interface StateListPropertyProps {
@@ -225,9 +225,10 @@ const StateListProperty: React.FC<StateListPropertyProps> = ({
         onClose={handleColorClose}
         anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
       >
-        <Sketch
+        <ColorPicker
           color={activeIndex !== null ? states[activeIndex]?.color : undefined}
-          onChange={(color) => handleColorChange(color.hexa)}
+          onChange={handleColorChange}
+          format="hexa"
         />
       </Popover>
     </>
