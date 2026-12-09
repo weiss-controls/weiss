@@ -242,10 +242,12 @@ export default function Archiver() {
     });
   };
 
-  const updateTimeRangeFromPreset = (_: unknown, timePreset: string) => {
+  const updateTimeRangeFromPreset = (_: unknown, timePreset: string | null) => {
     // TODO: this can be converted to use the new Temporal API
     // once widespread support is available
 
+    // Clicking the selected preset again deselects it
+    if (timePreset === null) return;
     setSelectedTimePreset(timePreset);
     if (timePreset === "YTD") {
       const start = new Date(now.getFullYear(), 0, 1);
