@@ -234,9 +234,10 @@ useEditorStore.subscribe((state, prev) => {
 });
 
 /**
- * Opens a display from the current one (navigation button): the macros the current screen was
- * opened with, overridden by those of the embeds around the button (`inheritedMacros`), then the
- * button macros. A new tab opens the display's editor URL in runtime mode.
+ * Opens a display from the current one (navigation button): the macros of the current screen,
+ * including the values set by rules (`postRuleMacros`), overridden by those of the embeds around
+ * the button (`inheritedMacros`), then the button macros. A new tab opens the display's editor URL
+ * in runtime mode.
  */
 export function navigateToDisplay(
   displayPath: string,
@@ -246,7 +247,7 @@ export function navigateToDisplay(
 ) {
   const { selectedFile, setSelectedFile, reposTreeInfo } = useRepoStore.getState();
   if (!selectedFile) return;
-  const forwardedMacros = { ...selectedFile.macros, ...inheritedMacros };
+  const forwardedMacros = { ...useEditorStore.getState().postRuleMacros, ...inheritedMacros };
   const macros = composeForwardNavigationMacros(forwardedMacros, buttonMacros);
   const file: SelectedPathInfo = {
     repo_id: selectedFile.repo_id,
