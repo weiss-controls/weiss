@@ -6,6 +6,7 @@ import "../App.css";
 import ReactEChartsCore from "echarts-for-react/esm/core";
 import { echarts, type ECOption } from "@src/utils/eChartsMinified";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import type { ECharts } from "echarts/core";
 import { COLORS } from "@src/constants/constants";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
@@ -20,24 +21,31 @@ import FormControlLabel from "@mui/material/FormControlLabel";
 import Box from "@mui/material/Box";
 import ShowChartIcon from "@mui/icons-material/ShowChart";
 import FiberManualRecordIcon from "@mui/icons-material/FiberManualRecord";
+import LinearProgress from "@mui/material/LinearProgress";
 
+// "Scale" icon by Solar Icons (https://www.figma.com/community/file/1166831539721848736),
+// CC Attribution license, from https://www.svgrepo.com/svg/529184/scale/
+const AUTOSCALE_ICON =
+  "path://M2.00024 11.9994C2.00024 16.7135 2.00024 19.0705 3.46471 20.535C4.92918 21.9994 7.2862 21.9994 12.0002 21.9994C16.7143 21.9994 19.0713 21.9994 20.5358 20.535C21.8928 19.1779 21.9924 17.0545 21.9997 12.9994M11.0002 2C6.94518 2.0073 4.82174 2.10686 3.46471 3.46389C2.64814 4.28046 2.28688 5.37454 2.12705 7M13 11L22 2M22 2H16.6562M22 2V7.34375M21 3L12 12M12 12H16M12 12V8";
+// Icon of the built-in ECharts restore feature
+const RESET_ZOOM_ICON =
+  "path://M3.8,33.4 M47,18.9h9.8V8.7 M56.3,20.1 C52.1,9,40.5,0.6,26.8,2.1C12.6,3.7,1.6,16.2,2.1,30.6 M13,41.1H3.1v10.2 M3.7,39.9c4.2,11.1,15.8,19.5,29.5,18 c14.2-1.6,25.2-14.1,24.7-28.5";
 const MS_IN_MINUTE = 60000;
+const MS_IN_DAY = 24 * 60 * MS_IN_MINUTE;
 const GRID_SIDE_MARGIN = 60;
 const GRID_TOP = 60;
-const GRID_BOTTOM = 80;
-// Space between stacked Y axes
-const Y_AXIS_OFFSET = 70;
-const LIVE_INTERVAL_MS = 2000;
-// Each live query starts this much before the end of the previous one; repeated samples are dropped
-// This ensures that no data is missed between consecutive live queries.
-const LIVE_OVERLAP_MS = 1000;
-// Square outline of the MUI SettingsOverscan icon: ECharts fits the path's bounding box into
-// the toolbox item size, so a square path matches the size of the built-in icons
-const AUTOSCALE_ICON = "path://M1 1h22v22H1zM12 5l-3 3h6zM12 19l-3-3h6zM5 12l3-3v6zM19 12l-3-3v6z";
-// Control heights follow the viewport height, within these bounds
+const GRID_BOTTOM = 50;
+const MULTI_Y_OFFSET = 70;
+const LIVE_OVERLAP_MS = 500; // Small overlap to avoid missing data between consecutive live queries.
 const FIELD_HEIGHT = "clamp(40px, 6vh, 50px)";
-// Height of the fixed ArchiverNavBar
 const NAV_BAR_HEIGHT = "56px";
+const AXIS_MIN = Date.UTC(1990, 0, 1); // Min data axis can be panned to
+const MIN_VIEW_SPAN_MS = 1000;
+const LIVE_UPDATE_MS = 2000;
+const LIVE_NOW_TOLERANCE_MS = 2 * LIVE_UPDATE_MS; // Tolerance to consider "now" is visible on the plot
+const VIEW_COMMIT_DELAY_MS = 300;
+const X_ZOOM_ID = "xInside";
+const Y_SLIDER_ID = "ySlider";
 
 interface ArchiverData {
   millis: number;
@@ -58,11 +66,27 @@ interface PlotPv {
   points: [number, number][];
 }
 
-/** Query and time range of the data currently plotted */
-interface LoadedRange {
+/** Time range in ms */
+interface TimeRange {
+  start: number;
+  end: number;
+}
+
+interface PvRange extends TimeRange {
   pvKey: string;
-  start: string;
-  end: string;
+}
+
+interface DataZoomState {
+  id?: string;
+  startValue?: number;
+  endValue?: number;
+}
+
+function readChartView(chart: ECharts): TimeRange | null {
+  const zooms = chart.getOption().dataZoom as DataZoomState[] | undefined;
+  const zoom = zooms?.find((z) => z.id === X_ZOOM_ID);
+  if (zoom?.startValue == null || zoom.endValue == null) return null;
+  return { start: zoom.startValue, end: zoom.endValue };
 }
 
 // datetime-local inputs use local time without a zone; the URL keeps UTC ISO strings
@@ -106,8 +130,8 @@ async function fetchArchiverData(
   return { pvs, failed };
 }
 
-/** Appends the samples of `updates` newer than the last sample of each PV */
-function appendSamples(current: PlotPv[], updates: PlotPv[]): PlotPv[] {
+/** Merges new data with content older than the first or newer than the last sample of each PV */
+function mergeSamples(current: PlotPv[], updates: PlotPv[]): PlotPv[] {
   let changed = false;
   const next = [...current];
   for (const update of updates) {
@@ -120,10 +144,19 @@ function appendSamples(current: PlotPv[], updates: PlotPv[]): PlotPv[] {
       continue;
     }
     const pv = next[idx];
-    const lastMillis = pv.points.at(-1)?.[0] ?? -Infinity;
-    const fresh = update.points.filter(([millis]) => millis > lastMillis);
-    if (fresh.length > 0) {
-      next[idx] = { ...pv, points: pv.points.concat(fresh) };
+    if (pv.points.length === 0) {
+      if (update.points.length > 0) {
+        next[idx] = { ...pv, points: update.points };
+        changed = true;
+      }
+      continue;
+    }
+    const firstMillis = pv.points[0][0];
+    const lastMillis = pv.points[pv.points.length - 1][0];
+    const older = update.points.filter(([millis]) => millis < firstMillis);
+    const newer = update.points.filter(([millis]) => millis > lastMillis);
+    if (older.length > 0 || newer.length > 0) {
+      next[idx] = { ...pv, points: older.concat(pv.points, newer) };
       changed = true;
     }
   }
@@ -172,16 +205,31 @@ export default function Archiver() {
     start: defaultStart,
     end: now.toISOString(),
   });
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoadingNewPvs, setIsLoadingNewPvs] = useState(true);
   const [isLive, setIsLive] = useState(false);
   const [isAutoscale, setIsAutoscale] = useState(true);
+  const [isFetching, setIsFetching] = useState(false);
+  // Incremented to run the fetch effect again for the same view, e.g. by live mode to fetch up to now
+  const [fetchTrigger, setFetchTrigger] = useState(0);
   const [data, setData] = useState<PlotPv[] | null>(null);
   const [failedPvs, setFailedPvs] = useState<string[]>([]);
-  const loadedRange = useRef<LoadedRange | null>(null);
+  const loadedRange = useRef<PvRange | null>(null);
+  const requestQueue = useRef<Promise<void>>(Promise.resolve());
+  const latestRequest = useRef<PvRange | null>(null);
+  const fetchesInFlight = useRef(0);
+  const readyChart = useRef<ECharts | null>(null);
+  const [chartReadyCount, setChartReadyCount] = useState(0);
+  const shownView = useRef<TimeRange | null>(null);
+  const isPointerDown = useRef(false);
+  const hasUncommittedZoom = useRef(false);
+  const commitTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const commitChartView = useRef<(() => void) | null>(null);
 
   const timeRangeStart = searchParams.get("start") ?? defaultStart;
   const timeRangeEnd = searchParams.get("end") ?? now.toISOString();
-  const isRangeValid = Date.parse(timeRangeStart) < Date.parse(timeRangeEnd);
+  const viewStart = Date.parse(timeRangeStart);
+  const viewEnd = Date.parse(timeRangeEnd);
+  const isRangeValid = viewStart < viewEnd;
   const pvNames = searchParams.getAll("pv");
   const hasData = !!data?.some((pv) => pv.points.length > 0);
 
@@ -230,71 +278,218 @@ export default function Archiver() {
   };
 
   const pvNamesKey = pvNames.join("\n");
+
   useEffect(() => {
     if (!isRangeValid || !pvNamesKey) return;
-    // Live updates move the end of the URL range to data already loaded
-    const loaded = loadedRange.current;
-    if (
-      loaded?.pvKey === pvNamesKey &&
-      loaded.start === timeRangeStart &&
-      loaded.end === timeRangeEnd
-    ) {
-      return;
-    }
-    let cancelled = false;
+    const request: PvRange = { pvKey: pvNamesKey, start: viewStart, end: viewEnd };
+    latestRequest.current = request;
 
-    const fetchData = async () => {
-      setIsLoading(true);
-      const { pvs, failed } = await fetchArchiverData(
-        pvNamesKey.split("\n"),
-        timeRangeStart,
-        timeRangeEnd,
-        true,
+    const trackFetch = async <T,>(promise: Promise<T>) => {
+      fetchesInFlight.current += 1;
+      setIsFetching(true);
+      try {
+        return await promise;
+      } finally {
+        fetchesInFlight.current -= 1;
+        setIsFetching(fetchesInFlight.current > 0);
+      }
+    };
+
+    const loadMissingData = async () => {
+      if (latestRequest.current !== request) return;
+      const pvList = request.pvKey.split("\n");
+      // Nothing after now is archived yet
+      const end = Math.min(request.end, Date.now());
+      if (end <= request.start) return;
+      const loaded = loadedRange.current;
+
+      if (loaded?.pvKey === request.pvKey && request.start <= loaded.end && end >= loaded.start) {
+        const missingRanges: [number, number][] = [];
+        if (request.start < loaded.start) missingRanges.push([request.start, loaded.start]);
+        if (end > loaded.end) missingRanges.push([loaded.end - LIVE_OVERLAP_MS, end]);
+        if (missingRanges.length === 0) return;
+        const results = await trackFetch(
+          Promise.all(
+            missingRanges.map(([from, to]) =>
+              fetchArchiverData(
+                pvList,
+                new Date(from).toISOString(),
+                new Date(to).toISOString(),
+                false,
+              ),
+            ),
+          ),
+        );
+        loadedRange.current = {
+          pvKey: request.pvKey,
+          start: Math.min(request.start, loaded.start),
+          end: Math.max(end, loaded.end),
+        };
+        setData((current) =>
+          results.reduce((merged, { pvs }) => mergeSamples(merged, pvs), current ?? []),
+        );
+        return;
+      }
+
+      const isNewQuery = loaded?.pvKey !== request.pvKey;
+      if (isNewQuery) setIsLoadingNewPvs(true);
+      const { pvs, failed } = await trackFetch(
+        fetchArchiverData(
+          pvList,
+          new Date(request.start).toISOString(),
+          new Date(end).toISOString(),
+          true,
+        ),
       );
-      if (cancelled) return;
-      loadedRange.current = { pvKey: pvNamesKey, start: timeRangeStart, end: timeRangeEnd };
+      loadedRange.current = { pvKey: request.pvKey, start: request.start, end };
       setData(pvs);
       setFailedPvs(failed);
-      setIsLoading(false);
+      if (isNewQuery) setIsLoadingNewPvs(false);
     };
 
-    void fetchData();
-    return () => {
-      cancelled = true;
-    };
-  }, [isRangeValid, pvNamesKey, timeRangeStart, timeRangeEnd]);
+    requestQueue.current = requestQueue.current.then(loadMissingData);
+  }, [isRangeValid, pvNamesKey, viewStart, viewEnd, fetchTrigger]);
 
   useEffect(() => {
-    if (!isLive || isLoading || !pvNamesKey) return;
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-
-    const poll = async () => {
-      const loaded = loadedRange.current;
-      if (loaded?.pvKey === pvNamesKey && loaded.start === timeRangeStart) {
-        const to = new Date().toISOString();
-        const from = new Date(Date.parse(loaded.end) - LIVE_OVERLAP_MS).toISOString();
-        const { pvs } = await fetchArchiverData(pvNamesKey.split("\n"), from, to, false);
-        if (cancelled) return;
-        loadedRange.current = { ...loaded, end: to };
-        setData((current) => appendSamples(current ?? [], pvs));
-        setSearchParams(
-          (sp) => {
-            sp.set("end", to);
-            return sp;
-          },
-          { replace: true },
-        );
+    if (!isLive || !pvNamesKey) return;
+    const timer = setInterval(() => {
+      if (fetchesInFlight.current > 0) return;
+      const nowMillis = Date.now();
+      // Avoid updating while user interacts with it
+      if (viewEnd >= nowMillis || isPointerDown.current || hasUncommittedZoom.current) {
+        setFetchTrigger((count) => count + 1);
+        return;
       }
-      if (!cancelled) timer = setTimeout(() => void poll(), LIVE_INTERVAL_MS);
-    };
+      setSearchParams(
+        (sp) => {
+          sp.set("end", new Date(nowMillis).toISOString());
+          return sp;
+        },
+        { replace: true },
+      );
+    }, LIVE_UPDATE_MS);
+    return () => clearInterval(timer);
+  }, [isLive, pvNamesKey, viewEnd, setSearchParams]);
 
-    timer = setTimeout(() => void poll(), LIVE_INTERVAL_MS);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
+  const toggleLive = () => {
+    if (isLive) {
+      setIsLive(false);
+      return;
+    }
+    const nowMillis = Date.now();
+    const span = isRangeValid ? viewEnd - viewStart : 5 * MS_IN_MINUTE;
+    setIsLive(true);
+    setSelectedTimePreset("");
+    setSearchParams((sp) => {
+      sp.set("start", new Date(nowMillis - span).toISOString());
+      sp.set("end", new Date(nowMillis).toISOString());
+      return sp;
+    });
+  };
+
+  const getReadyChart = () => {
+    const chart = readyChart.current;
+    return chart && !chart.isDisposed() ? chart : null;
+  };
+
+  // Shows the URL range in the chart, unless the chart set it
+  useEffect(() => {
+    const chart = getReadyChart();
+    if (!chart || !isRangeValid) return;
+    if (shownView.current?.start === viewStart && shownView.current.end === viewEnd) return;
+    shownView.current = { start: viewStart, end: viewEnd };
+    chart.dispatchAction(
+      { type: "dataZoom", dataZoomId: X_ZOOM_ID, startValue: viewStart, endValue: viewEnd },
+      { silent: true },
+    );
+  }, [viewStart, viewEnd, isRangeValid, chartReadyCount]);
+
+  // Writes the view of the chart to the URL, which fetches the data missing from it
+  useEffect(() => {
+    commitChartView.current = () => {
+      const chart = getReadyChart();
+      const view = chart && readChartView(chart);
+      if (!view) return;
+      const start = Math.round(view.start);
+      const end = Math.round(view.end);
+      shownView.current = { start, end };
+      if (start === viewStart && end === viewEnd) return;
+      setSelectedTimePreset("");
+      setSearchParams(
+        (sp) => {
+          sp.set("start", new Date(start).toISOString());
+          sp.set("end", new Date(end).toISOString());
+          return sp;
+        },
+        { replace: true },
+      );
     };
-  }, [isLive, isLoading, pvNamesKey, timeRangeStart, setSearchParams]);
+  });
+
+  const scheduleViewCommit = () => {
+    clearTimeout(commitTimer.current);
+    commitTimer.current = setTimeout(() => {
+      hasUncommittedZoom.current = false;
+      commitChartView.current?.();
+    }, VIEW_COMMIT_DELAY_MS);
+  };
+
+  useEffect(() => {
+    const onPointerUp = () => {
+      if (!isPointerDown.current) return;
+      isPointerDown.current = false;
+      if (hasUncommittedZoom.current) scheduleViewCommit();
+    };
+    window.addEventListener("pointerup", onPointerUp);
+    return () => {
+      window.removeEventListener("pointerup", onPointerUp);
+      clearTimeout(commitTimer.current);
+    };
+  }, []);
+
+  /** Returns the view of the chart, after keeping a widened view within the loaded data */
+  const limitZoomOut = () => {
+    const chart = getReadyChart();
+    const view = chart && readChartView(chart);
+    if (!view) return null;
+    const loaded = loadedRange.current;
+    const previous = shownView.current;
+    if (!loaded || !previous || view.end - view.start <= previous.end - previous.start) return view;
+    const start = Math.max(view.start, Math.min(loaded.start, previous.start));
+    const end = Math.min(view.end, Math.max(loaded.end, previous.end));
+    if (start !== view.start || end !== view.end) {
+      chart.dispatchAction(
+        { type: "dataZoom", dataZoomId: X_ZOOM_ID, startValue: start, endValue: end },
+        { silent: true },
+      );
+    }
+    return { start, end };
+  };
+
+  const chartEvents = useMemo(
+    () => ({
+      datazoom: () => {
+        const view = limitZoomOut();
+        // Live mode stops when now leaves the view
+        if (view && view.end < Date.now() - LIVE_NOW_TOLERANCE_MS) setIsLive(false);
+        hasUncommittedZoom.current = true;
+        if (!isPointerDown.current) scheduleViewCommit();
+      },
+    }),
+    [],
+  );
+
+  const onChartReady = (chart: ECharts) => {
+    readyChart.current = chart;
+    shownView.current = null;
+    chart.getZr().on("mousedown", () => {
+      isPointerDown.current = true;
+    });
+    setChartReadyCount((count) => count + 1);
+  };
+
+  // Moves only once a day, so the zoom window keeps its place when it changes
+  const axisMax = (Math.floor(Math.max(now.getTime(), viewEnd) / MS_IN_DAY) + 2) * MS_IN_DAY;
 
   const option = useMemo<ECOption>(() => {
     const pvs = data ?? [];
@@ -304,21 +499,19 @@ export default function Archiver() {
       data: pv.points,
       type: "line",
       yAxisIndex: units.indexOf(pv.unit),
-      // hold each value until the next one
       step: "end",
       showSymbol: false,
-      // Simplifies drawing only when there are more points than pixels; the data is not changed
-      sampling: "lttb",
+      // Simplifies drawing when there are more points than pixels (no change to data itself)
+      sampling: "minmax",
       name: `${pv.name} [${pv.unit}]`,
     }));
 
     const yAxis: ECOption["yAxis"] = units.map((unit, idx) => ({
       type: "value",
       name: unit,
-      // Fits the range to the data; without it the axis always includes zero
       scale: isAutoscale,
       position: "left",
-      offset: idx * Y_AXIS_OFFSET,
+      offset: idx * MULTI_Y_OFFSET,
       // Ticks follow the first axis, which alone draws the grid lines
       alignTicks: idx > 0,
       axisLine: { show: true, lineStyle: { color: COLORS.lightGray } },
@@ -340,14 +533,13 @@ export default function Archiver() {
         right: 170, // space for the toolbox
       },
       grid: {
-        left: GRID_SIDE_MARGIN + Math.max(units.length - 1, 0) * Y_AXIS_OFFSET,
+        left: GRID_SIDE_MARGIN + Math.max(units.length - 1, 0) * MULTI_Y_OFFSET,
         right: GRID_SIDE_MARGIN,
         top: GRID_TOP,
         bottom: GRID_BOTTOM,
       },
       toolbox: {
         feature: {
-          // Custom toolbox features must be named "my*"
           myAutoscale: {
             show: true,
             title: isAutoscale ? "Autoscale: on" : "Autoscale: off",
@@ -355,42 +547,54 @@ export default function Archiver() {
             iconStyle: { borderColor: isAutoscale ? COLORS.highlighted : COLORS.midGray },
             onclick: () => setIsAutoscale((autoscale) => !autoscale),
           },
-          restore: {},
+          // Replaces the built-in restore, which would zoom out to the whole axis pan range
+          myResetZoom: {
+            show: true,
+            title: "Reset view",
+            icon: RESET_ZOOM_ICON,
+            onclick: () => {
+              const loaded = loadedRange.current;
+              if (!loaded) return;
+              getReadyChart()?.dispatchAction({
+                type: "dataZoom",
+                batch: [
+                  { dataZoomId: X_ZOOM_ID, startValue: loaded.start, endValue: loaded.end },
+                  ...(isAutoscale ? [] : [{ dataZoomId: Y_SLIDER_ID, start: 0, end: 100 }]),
+                ],
+              });
+            },
+          },
           dataView: {
             show: true,
             readOnly: true,
           },
-          saveAsImage: { name: `archiver_${timeRangeStart}_${timeRangeEnd}` },
-          // Y zoom is only offered with autoscale off
+          saveAsImage: {},
           dataZoom: { yAxisIndex: isAutoscale ? "none" : undefined },
         },
       },
       xAxis: {
         type: "time",
         name: "Time",
+        min: AXIS_MIN,
+        max: axisMax,
         nameTextStyle: { color: COLORS.lightGray },
         axisLabel: { color: COLORS.lightGray },
         splitLine: { show: false },
       },
       yAxis,
       series,
-      // Ids keep the zoom state of the X zooms when the Y zooms are added or removed
       dataZoom: [
         {
-          id: "xSlider",
-          type: "slider",
+          id: X_ZOOM_ID,
+          type: "inside",
           xAxisIndex: 0,
-          showDetail: true,
-          height: 25,
-          bottom: 20,
+          minValueSpan: MIN_VIEW_SPAN_MS,
         },
-        { id: "xInside", type: "inside", xAxisIndex: 0 },
-        // Y zooms do not filter samples out, which would break the lines at the zoom edges
         ...(isAutoscale
           ? []
           : [
               {
-                id: "ySlider",
+                id: Y_SLIDER_ID,
                 type: "slider" as const,
                 yAxisIndex: yAxisIndices,
                 filterMode: "none" as const,
@@ -410,7 +614,14 @@ export default function Archiver() {
       ],
       animation: false,
     };
-  }, [data, isAutoscale, timeRangeStart, timeRangeEnd]);
+  }, [data, isAutoscale, axisMax]);
+
+  // Set apart from the option, which would otherwise pass all the data again on each view change
+  useEffect(() => {
+    getReadyChart()?.setOption({
+      toolbox: { feature: { saveAsImage: { name: `archiver_${timeRangeStart}_${timeRangeEnd}` } } },
+    });
+  }, [timeRangeStart, timeRangeEnd, chartReadyCount]);
 
   return (
     <div className="app">
@@ -467,6 +678,7 @@ export default function Archiver() {
             <ToggleButton value="60">1h</ToggleButton>
             <ToggleButton value="360">6h</ToggleButton>
             <ToggleButton value="1440">1d</ToggleButton>
+            <ToggleButton value="2880">2d</ToggleButton>
             <ToggleButton value="10080">1w</ToggleButton>
             <ToggleButton value="20160">2w</ToggleButton>
             <ToggleButton value="43830">1M</ToggleButton>
@@ -476,7 +688,7 @@ export default function Archiver() {
           <ToggleButton
             value="live"
             selected={isLive}
-            onChange={() => setIsLive((live) => !live)}
+            onChange={toggleLive}
             size="small"
             sx={{ height: FIELD_HEIGHT, px: 2, gap: 1, textTransform: "none" }}
           >
@@ -503,7 +715,7 @@ export default function Archiver() {
             value={toLocalInput(timeRangeStart)}
           />
           <TextField
-            label={isLive ? "End (live)" : "End"}
+            label={isLive ? "Now (live)" : "End"}
             type="datetime-local"
             onChange={(e) => updateTimeRange(e, "end")}
             error={!isRangeValid}
@@ -539,20 +751,24 @@ export default function Archiver() {
             title="Invalid time range"
             detail="The end time must be after the start time"
           />
-        ) : isLoading ? (
+        ) : isLoadingNewPvs ? (
           <Skeleton
             variant="rounded"
             width="80%"
             sx={{ flex: "1 1 0", minHeight: 0, height: "auto", alignSelf: "center", mb: "2vh" }}
           />
         ) : hasData ? (
-          <ReactEChartsCore
-            style={{ width: "100%", flex: "1 1 0", minHeight: 0 }}
-            echarts={echarts}
-            option={option}
-            // Removes the Y zooms from the chart when autoscale is turned on
-            replaceMerge={["dataZoom"]}
-          />
+          <>
+            <Box sx={{ height: 4, px: 2 }}>{isFetching && <LinearProgress />}</Box>
+            <ReactEChartsCore
+              style={{ width: "100%", flex: "1 1 0", minHeight: 0 }}
+              echarts={echarts}
+              option={option}
+              replaceMerge={["dataZoom"]}
+              onEvents={chartEvents}
+              onChartReady={onChartReady}
+            />
+          </>
         ) : (
           <PlotPlaceholder
             title="No archived data"
